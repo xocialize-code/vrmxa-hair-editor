@@ -1,4 +1,4 @@
-# Hand test: VRMXA Hair Editor 0.11.0
+# Hand test: VRMXA Hair Editor 1.0.0
 
 A hands-on check of the standalone editor before it goes into VRMXA Avatar Studio. Run it with
 `npm run dev` (http://127.0.0.1:5230, after `npm run engine fetch` and with Spec reachable: `npm run spec`). Tick each

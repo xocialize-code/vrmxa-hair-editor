@@ -12,7 +12,7 @@ It will also become the **Locks** way of the Hair Studio in VRMXA Avatar Studio.
 |---|---|
 | Licence | [Apache-2.0](LICENSE), with the credit and terms in [NOTICE](NOTICE), which forks keep |
 | What V1 holds, and what each part becomes | [V1-INVENTORY.md](V1-INVENTORY.md) |
-| State | Phases 1–6: curves drawn on Spec's head, walls, guides, mirrored groups, a crown, welded trunks and Scissors; conversion to one quad mesh per group (Walls / Mesh display); **rigging** (a chain per lock, forks as chains branching from their host, crowns on the head, mirrored chains) and **export** to a VRMXW hair item with its spring bones and this document inside (Export), which Open reads back; **Try on** wears the hair on Spec with a clip playing; **profile locks** (a profile swept along one curve: start, middle and end profiles, radius, rotation, a narrowing tip) with **twist** painted along them (T); **flat locks** (Draw → Flat lock: a strip with a width and rotation at each anchor, branching from two selected anchors, convertible into curves and a wall) and **zip** (a selected anchor's curves pulled into one trunk); **joined locks**: volume locks sharing a trunk become one surface at conversion (their facing walls left out along the shared run, bulge faded towards it, trunk vertices stitched); **Volume** per group (the hair lifted off the head, building over 6 cm from the root), crown anchors to root locks at the parting (green while drawing), profile locks tapering by default; **curls** (a coil round the lock's path: radius, turns, start angle, either way round, the profile turning with it) and **waves** (S-curves in one plane, regular or irregular) on profile locks; **New** → Block out or the sample hair; notices for what a build carries. Next: into the studio (7). Hand test: [HAND-TEST.md](HAND-TEST.md) |
+| State | **1.0.0**, phases 1–7: curves drawn on Spec's head, walls, guides, mirrored groups, a crown, welded trunks and Scissors; conversion to one quad mesh per group (Walls / Mesh display); **rigging** (a chain per lock, forks as chains branching from their host, crowns on the head, mirrored chains) and **export** to a VRMXW hair item with its spring bones and this document inside (Export), which Open reads back; **Try on** wears the hair on Spec with a clip playing; **profile locks** (a profile swept along one curve: start, middle and end profiles, radius, rotation, a narrowing tip) with **twist** painted along them (T); **flat locks** (Draw → Flat lock: a strip with a width and rotation at each anchor, branching from two selected anchors, convertible into curves and a wall) and **zip** (a selected anchor's curves pulled into one trunk); **joined locks**: volume locks sharing a trunk become one surface at conversion (their facing walls left out along the shared run, bulge faded towards it, trunk vertices stitched); **Volume** per group (the hair lifted off the head, building over 6 cm from the root), crown anchors to root locks at the parting (green while drawing), profile locks tapering by default; **curls** (a coil round the lock's path: radius, turns, start angle, either way round, the profile turning with it) and **waves** (S-curves in one plane, regular or irregular) on profile locks; **New** → Block out or the sample hair; notices for what a build carries. Mounted by VRMXA Avatar Studio as Hair › Locks (embedded mode). Hand test: [HAND-TEST.md](HAND-TEST.md). Next: [2.0](https://github.com/xocialize-code/vrmxa-hair-editor) (reference pictures, drawing onto the body, spring colliders) |
 
 ## Run
 
@@ -44,6 +44,22 @@ npm run build
 - **Keys**: V select, D draw, G move, T twist brush, W wall between the selected curves, J weld the selected anchors, U guide, X scissors, C walls or mesh, ⌫ delete, ⌘Z / ⇧⌘Z undo and redo, ⌘S save; Enter, Esc or a double click finishes a curve.
 - **Export**: a `.vrmxw` hair item: the hair rigged by `src/core/rig.js` (chains planned by hair-locks), written by hair-locks' GLB writer placed by Spec's head bone, wrapped by vrmxa-core's item writer with the document in the extension `x-xocialize.hair-editor` (provisional). It asks who made it and under what licence. **Open** reads a `.vrmxw` made here back into the editor. **Try on** shows the item merged onto Spec (vrmxa-core's `mergeWorn`), with vrmxa-core's starter clips (Apache-2.0) copied by `npm run spec`.
 - **Files**: Save writes `hair.vrmxa-hair.json` (format `vrmxa-hair-editor`, version 1, every default written out); Open reads one back through the validator. The page also keeps the document in `localStorage` between visits.
+
+## Embedded in VRMXA Avatar Studio
+
+The studio's Hair › Locks screen mounts `src/App.vue` with `embedded` and these props:
+
+| Prop | |
+|---|---|
+| `document` | the document text to open (a hair piece made here, read from inside the item) |
+| `previous` | that piece's manifest: **Keep** writes its next revision (same id, revision + 1) |
+| `storageKey` | where the work in progress is kept between visits (one per character and piece) |
+| `defaultName`, `defaultAuthor` | the Keep dialog's starting name and author |
+
+Embedded, there is no New or Try on (the studio's stage shows the character); **Keep** emits `keep` with
+`{ bytes, name, replaces }` (the `.vrmxw`) instead of downloading, and **Hair** (back) emits `close`. The studio aliases
+`@hair-editor` to `src/` and `@hair-locks` to `packages/hair-locks/src/index.js`; the editor's own `@` imports resolve to
+the studio's `app/src`, which `src/studio` copies.
 
 ## How it is put together
 

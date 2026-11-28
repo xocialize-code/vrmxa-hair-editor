@@ -12,8 +12,9 @@ import { createHistory } from './core/history.js';
 export const AUTOSAVE_KEY = 'vrmxa-hair-editor:document';
 const SAME_SPOT = 0.003; // metres
 
-export function createEditor({ storage = globalThis.localStorage, autosave = true } = {}) {
-  const doc = shallowRef(restore(storage) || newDocument());
+export function createEditor({ storage = globalThis.localStorage, autosave = true, key = AUTOSAVE_KEY } = {}) {
+  // key: where the document is kept between visits (the studio keeps one per character)
+  const doc = shallowRef(restore(storage, key) || newDocument());
   const history = createHistory(doc.value);
   const sel = reactive({ curves: [], walls: [], anchors: [], guides: [], group: null });
   // lock: drawing makes flat locks (V1's Lock mode), lockWidth their width (m, both sides), view the camera's direction
@@ -30,7 +31,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
     if (!autosave || !storage) return;
     // a curve still being drawn may have one anchor, which the validator refuses: it is left out of the saved copy
     const d = ui.drawing ? { ...doc.value, curves: doc.value.curves.filter((c) => c.anchors.length >= 2) } : doc.value;
-    try { storage.setItem(AUTOSAVE_KEY, serializeDocument(d)); } catch { /* full or blocked: the file save still works */ }
+    try { storage.setItem(key, serializeDocument(d)); } catch { /* full or blocked: the file save still works */ }
   }
   /** Record the current document as one undo step. */
   function commit(name) {
@@ -483,9 +484,9 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
   return api;
 }
 
-function restore(storage) {
+function restore(storage, key = AUTOSAVE_KEY) {
   try {
-    const text = storage?.getItem(AUTOSAVE_KEY);
+    const text = storage?.getItem(key);
     if (!text) return null;
     const r = parseDocument(text);
     return r.ok ? r.document : null;

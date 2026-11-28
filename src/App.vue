@@ -28,10 +28,24 @@ import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS, tubeOfCurve, ribbo
 import { APP_NAME, CREDIT_TEXT, CREDIT_URL } from './credit.js';
 import { look, toggleLook } from '@/theme.js';
 
+// Embedded in VRMXA Avatar Studio (its Hair › Locks screen): no New or Try on (the studio's stage shows the character),
+// Keep hands the hair item back instead of downloading it, Back returns. `document`: the text to open; `previous`: the
+// manifest of the hair piece being edited (Keep makes its next revision); `storageKey`: where the work is kept.
+const props = defineProps({
+  embedded: { type: Boolean, default: false },
+  document: { type: String, default: '' },
+  previous: { type: Object, default: null },
+  storageKey: { type: String, default: '' },
+  defaultName: { type: String, default: 'Hair' },
+  defaultAuthor: { type: String, default: '' },
+});
+const emit = defineEmits(['keep', 'close']);
+
 const params = new URLSearchParams(location.search);
 const renderer = ['webgpu', 'webgl'].includes(params.get('renderer')) ? params.get('renderer') : 'auto';
 
-const ed = createEditor();
+const ed = createEditor(props.storageKey ? { key: props.storageKey } : {});
+if (props.document) ed.open(props.document); // the piece being edited, its undo list starting from it
 const tool = ref('select');
 const showWalls = ref(true);
 const mode = ref('walls'); // 'walls' while editing, 'mesh' for the converted hair
@@ -42,7 +56,7 @@ const fileInput = ref(null);
 // ---- export and try on (phase 5) ----
 const AUTHOR_KEY = 'vrmxa-hair-editor:author';
 const exporting = ref(false), busy = ref(false), exportError = ref('');
-const exportForm = reactive({ name: 'Hair', author: (typeof localStorage !== 'undefined' && localStorage.getItem(AUTHOR_KEY)) || '', licence: LICENCES[0].url });
+const exportForm = reactive({ name: props.previous?.name || props.defaultName, author: props.defaultAuthor || (typeof localStorage !== 'undefined' && localStorage.getItem(AUTHOR_KEY)) || '', licence: props.previous?.meta?.licenseUrl || LICENCES[0].url });
 const tryOnBytes = ref(null), tryOnInfo = ref(null), tryOnView = ref(null);
 let specCache = null;
 async function specBytes() {
@@ -64,9 +78,10 @@ async function doExport() {
   busy.value = true;
   try {
     if (ed.ui.drawing) ed.finishDrawing();
-    const { bytes } = await hairItem(ed.document, { body: await specBytes(), name: exportForm.name.trim() || 'Hair', meta: { authors: [exportForm.author.trim()], licenseUrl: exportForm.licence } });
+    const { bytes } = await hairItem(ed.document, { body: await specBytes(), name: exportForm.name.trim() || 'Hair', meta: { authors: [exportForm.author.trim()], licenseUrl: exportForm.licence }, previous: props.previous });
     try { localStorage.setItem(AUTHOR_KEY, exportForm.author.trim()); } catch { /* private mode */ }
-    download(bytes, `${fileName(exportForm.name)}.vrmxw`, 'application/zip');
+    if (props.embedded) emit('keep', { bytes, name: exportForm.name.trim() || 'Hair', replaces: props.previous?.id || null });
+    else download(bytes, `${fileName(exportForm.name)}.vrmxw`, 'application/zip');
     exporting.value = false;
   } catch (e) { exportError.value = String(e?.message || e); } finally { busy.value = false; }
 }
@@ -250,17 +265,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 <template>
   <div class="app">
     <header class="topbar">
-      <div class="left"><span class="mark" aria-hidden="true">VX</span><span class="title">{{ APP_NAME }}</span></div>
+      <div class="left">
+        <Btn v-if="embedded" id="back" variant="ghost" icon="chevron-left" title="Back to Hair, without keeping" @click="emit('close')">Hair</Btn>
+        <span v-else class="mark" aria-hidden="true">VX</span><span class="title">{{ APP_NAME }}</span>
+      </div>
       <Segmented id="mode" v-model="mode" :options="modes" label="Display" />
       <div class="right">
         <Btn id="undo" variant="ghost" icon-only icon="undo-2" :title="ed.ui.undoName ? `Undo ${ed.ui.undoName}` : 'Undo'" :disabled="!ed.ui.undoName" @click="ed.undo()" />
         <Btn id="redo" variant="ghost" icon-only icon="redo-2" :title="ed.ui.redoName ? `Redo ${ed.ui.redoName}` : 'Redo'" :disabled="!ed.ui.redoName" @click="ed.redo()" />
-        <Btn id="new" variant="ghost" icon-only icon="file" title="New document…" @click="newMenu = true" />
+        <Btn v-if="!embedded" id="new" variant="ghost" icon-only icon="file" title="New document…" @click="newMenu = true" />
         <Btn id="open" variant="ghost" icon-only icon="folder-open" title="Open…" @click="fileInput.click()" />
         <Btn id="save" variant="ghost" icon-only icon="save" title="Save (⌘S)" @click="save" />
         <input ref="fileInput" type="file" accept=".json,application/json,.vrmxw" hidden @change="onFile" />
-        <Btn id="try-on" variant="ghost" icon="shirt" :disabled="busy" title="Try the hair on: worn by Spec, springs moving" @click="openTryOn">Try on</Btn>
-        <Btn id="export" variant="ghost" icon="download" :disabled="busy" title="Export the hair item (.vrmxw)" @click="exporting = true">Export</Btn>
+        <Btn v-if="!embedded" id="try-on" variant="ghost" icon="shirt" :disabled="busy" title="Try the hair on: worn by Spec, springs moving" @click="openTryOn">Try on</Btn>
+        <Btn v-if="embedded" id="keep" icon="check" :disabled="busy" :title="previous ? 'Keep as the next revision of this hair piece, and wear it' : 'Keep as a hair piece of this character, and wear it'" @click="exporting = true">Keep</Btn>
+        <Btn v-else id="export" variant="ghost" icon="download" :disabled="busy" title="Export the hair item (.vrmxw)" @click="exporting = true">Export</Btn>
         <Btn id="look" variant="ghost" icon-only :icon="look.dark ? 'sun' : 'moon'" :title="look.dark ? 'Light look' : 'Dark look'" @click="toggleLook" />
         <Btn id="about" variant="ghost" icon="info" @click="about = true">About</Btn>
       </div>
@@ -443,9 +462,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       </template>
       <template #actions><Btn id="new-cancel" variant="ghost" @click="newMenu = false">Cancel</Btn></template>
     </Dialog>
-    <Dialog v-if="exporting" title="Export the hair item" icon="download">
+    <Dialog v-if="exporting" :title="embedded ? 'Keep the hair piece' : 'Export the hair item'" :icon="embedded ? 'check' : 'download'">
       <template #body>
-        <p class="caption">A VRMXW hair item: the hair rigged with spring bones, placed for Spec, with this document inside so it opens here again.</p>
+        <p class="caption">{{ embedded ? (previous ? `The next revision of “${previous.name}”, worn by this character.` : 'A hair piece kept in this character and worn.') : 'A VRMXW hair item' }}: the hair rigged with spring bones, placed for Spec, with this document inside so it opens here again.</p>
         <label class="caption mt-2" for="export-name">Name</label>
         <input id="export-name" v-model="exportForm.name" class="field" />
         <label class="caption mt-2" for="export-author">Made by</label>
@@ -458,7 +477,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       </template>
       <template #actions>
         <Btn id="export-cancel" variant="ghost" @click="exporting = false">Cancel</Btn>
-        <Btn id="export-go" icon="download" :disabled="busy" @click="doExport">Export</Btn>
+        <Btn id="export-go" :icon="embedded ? 'check' : 'download'" :disabled="busy" @click="doExport">{{ embedded ? 'Keep' : 'Export' }}</Btn>
       </template>
     </Dialog>
     <Dialog v-if="tryOnBytes" title="Try on" icon="shirt" wide>
