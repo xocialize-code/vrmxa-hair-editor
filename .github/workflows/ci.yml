@@ -1,0 +1,23 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: The editor's packages
+        run: npm ci --no-audit --no-fund
+      - name: The VRMXG engine at the pinned commit (vrmxg.json)
+        run: npm run engine fetch
+      - name: Editor tests
+        run: npm test
+      - name: Editor build
+        run: npm run build
+      - name: hair-locks
+        run: |
+          npm ci --no-audit --no-fund --prefix packages/hair-locks
+          npm run test:hair-locks

@@ -25,6 +25,7 @@ export default defineConfig({
       '@editor': here('./src'),
       '@': here('./src/studio'),
       '@stage-effects': here('./src/stage-effects/index.js'),
+      '@hair-locks': here('./packages/hair-locks/src/index.js'),
       '@vrmxa-core': here('./node_modules/@xocialize/vrmxa-core/src'),
     },
     dedupe: ['vue', 'lucide-vue-next'],

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hair locks demo</title>
+<style>
+  :root { color-scheme: light; --ink: #1d2433; --dim: #5d6678; --line: #d9dee8; --panel: #f6f7fa; --accent: #2f6fde; --warn: #b3261e; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: #e9edf3; display: flex; }
+  #view { flex: 1; min-width: 0; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  aside { width: 300px; flex: none; background: var(--panel); border-left: 1px solid var(--line); padding: 14px; overflow: auto; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 16px 0 6px; }
+  p { margin: 0 0 8px; color: var(--dim); }
+  label { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; }
+  select, button { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); width: 100%; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  #pieces { border: 1px solid var(--line); border-radius: 6px; background: #fff; max-height: 230px; overflow: auto; }
+  #pieces .group { padding: 4px 8px; font-weight: 600; background: #eef1f6; display: flex; align-items: center; gap: 6px; }
+  #pieces .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  #pieces .piece { padding: 3px 8px 3px 22px; cursor: pointer; display: flex; justify-content: space-between; }
+  #pieces .piece:hover { background: #f1f5fd; }
+  #pieces .piece.selected { background: var(--accent); color: #fff; }
+  #pieces .piece small { opacity: .7; }
+  #stats { font-variant-numeric: tabular-nums; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+  #stats b { color: var(--accent); }
+  #message { color: var(--warn); min-height: 1.4em; margin-top: 6px; }
+  #overlay { position: absolute; left: 12px; top: 10px; background: rgba(255,255,255,.86); border-radius: 6px; padding: 5px 9px; pointer-events: none; }
+  #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(233,237,243,.92); text-align: center; }
+  #drop.show { display: flex; }
+  #drop div { max-width: 360px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../node_modules/three/build/three.module.js",
+  "three/addons/": "../node_modules/three/examples/jsm/",
+  "@pixiv/three-vrm": "../node_modules/@pixiv/three-vrm/lib/three-vrm.module.js"
+} }
+</script>
+</head>
+<body>
+<div id="view">
+  <canvas id="canvas"></canvas>
+  <div id="overlay">Loading…</div>
+  <div id="drop"><div>
+    <p><b>No body model found.</b></p>
+    <p>Start the server with <code>--vrm path/to/spec.vrm</code>, or pick the file here.</p>
+    <input type="file" id="file" accept=".vrm,.glb">
+  </div></div>
+</div>
+<aside>
+  <h1>Hair locks</h1>
+  <p>Curves and strokes to finished hair. Drag a blue anchor: only that lock is rebuilt.</p>
+
+  <h2>Document</h2>
+  <select id="doc">
+    <option value="./example.json">Example hairstyle</option>
+    <option value="../fixtures/fringe.json">Fixture: fringe of flat cards</option>
+    <option value="../fixtures/twisted-tube.json">Fixture: thick twisted tube</option>
+    <option value="../fixtures/mirrored-pair.json">Fixture: mirrored pair</option>
+    <option value="../fixtures/radial-stroke.json">Fixture: radial strokes</option>
+    <option value="../fixtures/stroke-bundle.json">Fixture: strokes sharing chains</option>
+  </select>
+
+  <h2>Pieces</h2>
+  <div id="pieces"></div>
+  <label><input type="checkbox" id="mirror"> Mirror the selected piece</label>
+
+  <h2>View</h2>
+  <label><input type="checkbox" id="wire"> Show quads</label>
+  <label><input type="checkbox" id="anchors" checked> Show anchors and curves</label>
+  <label><input type="checkbox" id="bones"> Show bones</label>
+  <label><input type="checkbox" id="play"> Play springs (the head sways)</label>
+
+  <h2>Last build</h2>
+  <div id="stats">—</div>
+  <div id="message"></div>
+
+  <h2>Export</h2>
+  <button id="export">Download hair item (.glb)</button>
+</aside>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

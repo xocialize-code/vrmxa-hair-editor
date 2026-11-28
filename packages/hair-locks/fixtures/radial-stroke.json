@@ -1,0 +1,118 @@
+{
+ "format": "vrmxa-hair-locks",
+ "version": 1,
+ "headCenter": [
+  0,
+  0.09,
+  0
+ ],
+ "groups": [
+  {
+   "id": "spikes",
+   "name": "Spikes",
+   "color": {
+    "root": [
+     0.5,
+     0.42,
+     0.12
+    ],
+    "tip": [
+     0.98,
+     0.9,
+     0.5
+    ]
+   },
+   "strokes": [
+    {
+     "id": "spike-front",
+     "anchors": [
+      [
+       0,
+       0.09,
+       0.1
+      ],
+      [
+       0,
+       0.09,
+       0.16
+      ],
+      [
+       0,
+       0.09,
+       0.22
+      ]
+     ],
+     "settings": {
+      "profile": "flat",
+      "width": 0.02,
+      "tip": "point"
+     }
+    },
+    {
+     "id": "spike-top",
+     "anchors": [
+      [
+       0.0414,
+       0.182,
+       0.0552
+      ],
+      [
+       0.0639,
+       0.232,
+       0.0852
+      ],
+      [
+       0.0864,
+       0.282,
+       0.1152
+      ]
+     ],
+     "settings": {
+      "profile": "diamond",
+      "width": 0.02,
+      "thickness": 0.012,
+      "root": "cap",
+      "tip": "point",
+      "twist": 0.5,
+      "twistStart": 0
+     }
+    },
+    {
+     "id": "flick",
+     "anchors": [
+      [
+       -0.0246,
+       0.2046,
+       0.028
+      ],
+      [
+       -0.059,
+       0.1835,
+       0.0394
+      ],
+      [
+       -0.0902,
+       0.154,
+       0.0459
+      ],
+      [
+       -0.16,
+       0.2,
+       0.11
+      ],
+      [
+       -0.23,
+       0.27,
+       0.16
+      ]
+     ],
+     "settings": {
+      "profile": "crescent",
+      "width": 0.018,
+      "thickness": 0.006
+     }
+    }
+   ]
+  }
+ ]
+}

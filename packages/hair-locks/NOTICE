@@ -1,0 +1,13 @@
+hair-locks
+Copyright 2026 Xocialize LLC
+
+Implements the curves-and-walls hair method of Stylized HairMesh Creator by catarackta
+(https://catarackta.netlify.app/). The author gave written permission on 2026-11-27 to use, adapt and modify the
+source of Stylized HairMesh Creator V1 (1.0 to 1.0.3), and on 2026-11-28 agreed to a release under the MIT or Apache
+2.0 licence. This module is released under the Apache License, Version 2.0.
+
+Nothing here comes from Stylized HairMesh Creator V2 or later (HairHarpy, C++), whose source stays under its own
+repository's licence, or from the GPL Blender port of V1. The HairHarpy name and logo are catarackta's.
+
+Pictures under demo/shots/ that show the Spec base model, and samples/ made on it, carry Spec's own licence, the VRM
+Public License 1.0 (https://vrm.dev/licenses/1.0/).

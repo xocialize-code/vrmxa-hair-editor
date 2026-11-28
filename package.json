@@ -13,7 +13,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "engine": "node scripts/engine.mjs"
+    "engine": "node scripts/engine.mjs",
+    "test:hair-locks": "npm --prefix packages/hair-locks test"
   },
   "dependencies": {
     "@xocialize/vrmxa-core": "github:xocialize-code/vrmxa-core#c7a1c3bdd91855e22d6a7c1a4656581ea4923b83",

@@ -49,6 +49,7 @@ npm run build
 | `src/credit.js` | The credit line, in one place |
 | `src/studio/` | Pieces of VRMXA Avatar Studio: design tokens and styles, components, the stage (`stage/engine.js`) |
 | `src/stage-effects/` | The studio's stage effects (the reveal the stage plays) |
+| `packages/hair-locks/` | Locks and strokes to rigged hair: quads, UVs, bones, skin weights, spring bones and the VRM hair item (`@hair-locks`). Its own package, tests (`npm run test:hair-locks`, after `npm ci --prefix packages/hair-locks`) and [README](packages/hair-locks/README.md) |
 | `tests/` | vitest |
 
 `@` is `src/studio`. `@vrmxa-core` is the public [vrmxa-core](https://github.com/xocialize-code/vrmxa-core) library,

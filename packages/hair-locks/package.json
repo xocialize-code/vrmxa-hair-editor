@@ -1,0 +1,29 @@
+{
+  "name": "@xocialize/hair-locks",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Hair locks and strokes to finished, rigged hair geometry for VRM characters. Implements the method of Stylized HairMesh Creator by catarackta (https://catarackta.netlify.app/).",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.js",
+    "./three": "./src/three-adapter.js"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "demo": "node demo/serve.mjs",
+    "fixtures": "node fixtures/make-fixtures.mjs",
+    "export": "node tools/export-glb.mjs"
+  },
+  "peerDependencies": {
+    "three": ">=0.187.0"
+  },
+  "peerDependenciesMeta": {
+    "three": { "optional": true }
+  },
+  "devDependencies": {
+    "@pixiv/three-vrm": "3.5.5",
+    "three": "0.187.0"
+  },
+  "engines": { "node": ">=20" }
+}

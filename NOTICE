@@ -12,6 +12,9 @@ MIT or Apache 2.0 licence. It is released under the Apache License, Version 2.0.
 This permission does not cover Stylized HairMesh Creator V2 or later (HairHarpy, C++), whose source stays under its own
 repository's licence. The HairHarpy name and logo are catarackta's and are not the name of this tool.
 
+packages/hair-locks/ (rigging, skin weights, spring bones and the VRM hair item) implements the same method in our
+own code and carries its own NOTICE.
+
 Some files under src/studio/ and src/stage-effects/ come from VRMXA Avatar Studio, also by Xocialize LLC, and are
 released here under the Apache License, Version 2.0.
 
