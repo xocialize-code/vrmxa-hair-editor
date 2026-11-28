@@ -29,6 +29,8 @@ export default defineConfig({
     },
     dedupe: ['vue', 'lucide-vue-next'],
   },
+  // vrmxa-core comes from node_modules: served as source, not pre-bundled, so its `three` resolves in the engine
+  optimizeDeps: { exclude: ['@xocialize/vrmxa-core', '@vrmxa-core'] },
   server: { port: 5230, strictPort: true, host: '127.0.0.1', fs: { allow: [here('.'), engine] } },
   preview: { port: 5231, strictPort: true, host: '127.0.0.1' },
   build: { outDir: 'dist', emptyOutDir: true, target: 'safari16', chunkSizeWarningLimit: 1500 },
