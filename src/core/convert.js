@@ -15,6 +15,7 @@ import { crownMesh } from './crown.js';
 import { tubeMesh } from './tube.js';
 import { ribbonMesh } from './ribbon.js';
 import { facingWalls } from './join.js';
+import { lifted, alongOf } from './volume.js';
 import { dist, lerp, scale, add, clamp } from './vec.js';
 
 /** A group's conversion settings, with V1's defaults for what it doesn't set. */
@@ -151,6 +152,14 @@ export function lockWalls(lock, head = SPEC_HEAD, join = null) {
   const cent = curves.length > 2 ? table.cent : null;
   const parts = lock.walls.map((w) => ({ wall: w.id, group: w.group, ...wallMesh(rows.get(w.a), rows.get(w.b), cent, w, head, join ? trunkRowsOf(w, rows, join) : null) }));
   if (conv.tip === 'gradual') taperLock(lock, parts);
+  // volume: every vertex lifted off the head by its distance from the root, between its row's two edge curves
+  if (conv.volume > 0) {
+    const d = new Map(curves.map((id) => [id, alongOf(table.rows.get(id))]));
+    lock.walls.forEach((w, i) => {
+      const p = parts[i], dA = d.get(w.a), dB = d.get(w.b);
+      p.pos = p.pos.map((q, v) => { const r = Math.floor(v / p.cols), j = v % p.cols, s = p.cols > 1 ? j / (p.cols - 1) : 0; return lifted(q, dA[r] + (dB[r] - dA[r]) * s, conv.volume, head.center); });
+    });
+  }
   return parts;
 }
 

@@ -92,7 +92,7 @@ const tools = [
 const toolNames = { select: 'Select', draw: 'Draw', move: 'Move', guide: 'Guide', scissors: 'Scissors', twist: 'Twist' };
 const hints = {
   select: 'Click to select · Shift adds · Drag an anchor to move it over the head · J welds anchors · C shows the mesh',
-  draw: 'Click on the head to place anchors · Start or end on an anchor to share it · Enter or double-click finishes · Drag to draw freehand',
+  draw: 'Click on the head to place anchors · Start on a green crown anchor to root a lock at the parting · Start or end on an anchor to share it · Enter or double-click finishes · Drag to draw freehand',
   move: 'Drag the gizmo to move the selected anchors',
   guide: 'Drag a line across two or more curves: a loop will go exactly along it',
   scissors: 'Draw along a wall, from its root towards its tip: it is cut in two along your line',
@@ -334,6 +334,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <div class="caption" style="margin-top: 16px">Conversion</div>
           <Slider id="conv-step" class="mt-2" name="Loop step" :value="conv.step" :min="0.002" :max="0.03" :step="0.0005" :display="mm(conv.step)" :reset-to="0.0094" @update:value="(v) => ed.setConv(group.id, { step: v })" @release="ed.commitProps('Loop step')" />
           <Slider id="conv-dev" name="Closer on bends" :value="conv.dev" :display="pct(conv.dev)" :reset-to="0.3" @update:value="(v) => ed.setConv(group.id, { dev: v })" @release="ed.commitProps('Closer on bends')" />
+          <Slider id="conv-volume" name="Volume" :value="conv.volume || 0" :min="0" :max="0.03" :step="0.0005" :display="mm(conv.volume || 0)" :reset-to="0" title="Lift the hair off the head: little at the root, the full amount from 6 cm along" @update:value="(v) => ed.setConv(group.id, { volume: v })" @release="ed.commitProps('Volume')" />
           <Slider id="conv-orient" name="Loops across the lock" :value="conv.loopOrient" :display="pct(conv.loopOrient)" :reset-to="0.8" @update:value="(v) => ed.setConv(group.id, { loopOrient: v })" @release="ed.commitProps('Loop orientation')" />
           <div class="setting mt-2" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Mirror across the head</span><Toggle id="group-sym" :model-value="group.sym" label="Mirror across the head" @update:model-value="(v) => ed.setProps('group', group.id, { sym: v }, v ? 'Mirror on' : 'Mirror off')" /></div>
           <Btn v-if="group.sym" id="bake-mirror" class="mt-2" variant="ghost" icon="copy" block title="Make the mirrored half real, editable curves in a group of its own" @click="ed.bakeMirror(group.id)">Make the mirror real</Btn>

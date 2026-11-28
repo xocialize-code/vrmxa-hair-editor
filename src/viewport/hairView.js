@@ -39,7 +39,7 @@ export function createHairView(overlay, { accent = '#2f6fed', head = SPEC_HEAD }
      * Draw `doc` with `selection` ({ curves, walls, anchors }) and the curve being drawn. `mode`: 'walls' (editing:
      * curves, anchors, walls with their loops) or 'mesh' (the converted hair with its edges, curves faint on top).
      */
-    render(doc, selection, { drawing = null, showWalls = true, wallOpacity = 0.92, mode = 'walls' } = {}) {
+    render(doc, selection, { drawing = null, showWalls = true, wallOpacity = 0.92, mode = 'walls', roots = false } = {}) {
       clear();
       samples = sampleCurves(doc);
       meshes = [];
@@ -141,6 +141,12 @@ export function createHairView(overlay, { accent = '#2f6fed', head = SPEC_HEAD }
       const picked = all.filter(([id]) => selAnchors.has(id)).map(([, p]) => p);
       if (plain.length) parts.push(overlay.anchors(plain, { color: ANCHOR, radius: head.scale * 0.011 }));
       if (picked.length) parts.push(overlay.anchors(picked, { color: sel.accent, radius: head.scale * 0.016 }));
+      // while drawing: the crown's parting line and lower connector anchors, where locks root (plan §11.1)
+      if (roots) {
+        const ids = new Set((doc.crowns || []).flatMap((k) => [k.part, k.low]).flatMap((id) => doc.curves.find((c) => c.id === id)?.anchors || []));
+        const pts = [...ids].map((id) => doc.anchors[id]).filter(Boolean);
+        if (pts.length) parts.push(overlay.anchors(pts, { color: GUIDE, radius: head.scale * 0.014 }));
+      }
     },
 
     /** The ghost line from the last anchor of the curve being drawn to the pointer (null hides it). */

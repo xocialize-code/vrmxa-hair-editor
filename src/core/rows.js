@@ -17,7 +17,8 @@ export const NS = 160;
  *  V1's head height / 24, on Spec's head 9.4 mm). */
 // tip: 'point' (every column meets in one vertex), 'gradual' (point, with columns merging one per loop towards it:
 // V1's taperTip), 'open'
-export const CONV_DEFAULTS = Object.freeze({ step: 0.0094, dev: 0.3, loopOrient: 0.8, tip: 'point' });
+// volume: m pushed off the head (volume.js), 0 for none
+export const CONV_DEFAULTS = Object.freeze({ step: 0.0094, dev: 0.3, loopOrient: 0.8, tip: 'point', volume: 0 });
 
 const atF = (C, f) => { const i = clamp(Math.floor(f), 0, C.length - 2); return lerp(C[i], C[i + 1], clamp(f - i, 0, 1)); };
 

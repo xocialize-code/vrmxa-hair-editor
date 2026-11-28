@@ -12,6 +12,7 @@
 import { resample, polylineLength } from './curve.js';
 import { spineRows, atF, CONV_DEFAULTS } from './rows.js';
 import { sub, add, scale, dot, cross, normalize, lengthSq, dist, clamp } from './vec.js';
+import { lifted } from './volume.js';
 
 export const RIBBON_DEFAULTS = Object.freeze({ smooth: 0.4, tip: 0.25 });
 const NS = 160;
@@ -155,7 +156,8 @@ export function ribbonMesh(rib, line, anchors, { conv = CONV_DEFAULTS, per = 16,
     faces.push(q);
   }
   if (vote < 0) for (const q of faces) q.reverse(); // the strip's front faces away from the head
-  return { pos, faces, rows: R, cols: 2, cent, along };
+  const out = conv.volume > 0 ? pos.map((p, v) => lifted(p, along[Math.floor(v / 2)], conv.volume, center)) : pos;
+  return { pos: out, faces, rows: R, cols: 2, cent, along };
 }
 
 /** A branch's root: the middle of its two end anchors, half their distance its half width, the trunk's way on. */

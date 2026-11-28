@@ -317,7 +317,7 @@ export function addTube(doc, curveId, { profile = 'Quad', radius = null, samples
   const r = radius ?? autoRadius(doc, line, samples || new Map());
   const tube = {
     id: newId(doc, 't'), group: c.group, name: nextName(doc.tubes || [], 'Profile'), curve: c.id,
-    profs: profilesOf(profile), r: [r, r, r], rot: [...TUBE_DEFAULTS.rot], collapse: TUBE_DEFAULTS.collapse, tipLen: TUBE_DEFAULTS.tipLen, twist: null,
+    profs: profilesOf(profile), r: [r, r * 0.8, r * 0.6], rot: [...TUBE_DEFAULTS.rot], collapse: TUBE_DEFAULTS.collapse, tipLen: TUBE_DEFAULTS.tipLen, twist: null, // tapering root to tip (V1 starts them equal)
   };
   (doc.tubes ||= []).push(tube);
   return tube;
@@ -491,6 +491,7 @@ export function validateDocument(doc) {
       if (!c || typeof c !== 'object') err(`${p}.conv`, 'is not an object');
       else {
         if (c.step !== undefined && (!isNum(c.step) || c.step < LIMITS.minStep || c.step > LIMITS.maxStep)) err(`${p}.conv.step`, `is not ${LIMITS.minStep}–${LIMITS.maxStep} m`);
+        if (c.volume !== undefined && (!isNum(c.volume) || c.volume < 0 || c.volume > 0.05)) err(`${p}.conv.volume`, 'is not 0–0.05 m');
         for (const k of ['dev', 'loopOrient']) if (c[k] !== undefined && (!isNum(c[k]) || c[k] < 0 || c[k] > 1)) err(`${p}.conv.${k}`, 'is not 0–1');
         if (c.tip !== undefined && !['point', 'gradual', 'open'].includes(c.tip)) err(`${p}.conv.tip`, 'is not point, gradual or open');
       }

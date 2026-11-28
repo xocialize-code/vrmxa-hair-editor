@@ -52,7 +52,7 @@ const onHead = (e, plane = null) => stage.value.pointOnHead(e.clientX, e.clientY
 
 function render() {
   if (!view) return;
-  view.render(ed.document, ed.sel, { drawing: ed.ui.drawing, showWalls: props.showWalls, mode: props.mode });
+  view.render(ed.document, ed.sel, { drawing: ed.ui.drawing, showWalls: props.showWalls, mode: props.mode, roots: props.tool === 'draw' });
   emit('converted', props.mode === 'mesh' ? view.meshes.map((g) => ({ group: g.group, quads: g.quads, tris: g.tris, vertices: g.pos.length, locks: g.locks, tubes: g.tubes || 0 })) : null);
   if (props.tool === 'move') placeGizmo();
 }
@@ -84,8 +84,10 @@ function onDownCapture(e) {
     const inv = new THREE.Matrix4().copy(headBone.matrixWorld).invert();
     dir.transformDirection(inv);
     ed.ui.view = [-dir.x, -dir.y, -dir.z];
-    // an existing anchor under the pointer: the curve starts from it or runs into it (a fork, a shared root or tip)
-    const a = pickNearest(view.anchors, toScreen, e.clientX, e.clientY, 10);
+    // an existing anchor under the pointer: the curve starts from it or runs into it (a fork, a shared root or tip);
+    // the crown's parting and connector anchors catch from further away, so locks root there (plan §11.1)
+    const crownIds = new Set((ed.document.crowns || []).flatMap((k) => [k.part, k.low]).flatMap((id) => ed.document.curves.find((c) => c.id === id)?.anchors || []));
+    const a = pickNearest(view.anchors.filter((x) => crownIds.has(x.id)), toScreen, e.clientX, e.clientY, 18) || pickNearest(view.anchors, toScreen, e.clientX, e.clientY, 10);
     const p = a ? ed.document.anchors[a.id].slice() : onHead(e);
     if (!p) return; // off the head: let the view turn
     stage.value.setOrbit(false);
@@ -301,6 +303,7 @@ watch(() => props.tool, (t, old) => {
   if (old === 'draw' && ed.ui.drawing) ed.finishDrawing();
   view?.setGhost(null);
   if (t === 'move') placeGizmo(); else { stage.value?.setHandles(null); gizmo = null; }
+  if (t === 'draw' || old === 'draw') render(); // the crown anchors shown while drawing
 });
 watch(() => [ed.ui.revision, ed.sel.curves, ed.sel.walls, ed.sel.anchors, ed.sel.guides, props.showWalls, props.mode], render, { deep: true });
 

@@ -14,6 +14,7 @@
 import { resample, polylineLength } from './curve.js';
 import { spineRows, atF, CONV_DEFAULTS } from './rows.js';
 import { sub, add, scale, dot, cross, normalize, lengthSq, dist, clamp } from './vec.js';
+import { lifted } from './volume.js';
 
 export const PROFILES = Object.freeze({
   Quad: [[-1, -0.35], [1, -0.35], [1, 0.35], [-1, 0.35]],
@@ -150,7 +151,9 @@ export function tubeMesh(tube, line, opts = {}) {
     faces.push(q);
   }
   if (vote < 0) for (const q of faces) q.reverse();
-  return { pos, faces, rows, cols: n, cent: R.cent, along: R.along };
+  const vol = opts.conv?.volume;
+  const out = vol > 0 ? pos.map((p, v) => lifted(p, R.along[Math.floor(v / n)], vol, opts.center || [0, 0, 0])) : pos;
+  return { pos: out, faces, rows, cols: n, cent: R.cent, along: R.along };
 }
 
 /** A new tube's profiles: three copies of a preset. */
