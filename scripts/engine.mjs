@@ -36,10 +36,11 @@ export function enginePath(env = process.env) {
   return besideAParent() || path.resolve(REPO, '../vrmxa-game-engine');
 }
 
-/** An engine checkout beside this repository or beside one of its parents (as when the editor sits inside the studio). */
+/** A parent's pinned clone (`.engine/`), else an engine checkout beside this repository or one of its parents (as when the
+ * editor sits inside the studio, whose own `.engine/` is found first). */
 function besideAParent() {
   for (let d = REPO; path.dirname(d) !== d; d = path.dirname(d)) {
-    for (const c of [path.resolve(d, '../vrmxa-game-engine'), path.join(d, '.engine')]) {
+    for (const c of [path.join(d, '.engine'), path.resolve(d, '../vrmxa-game-engine')]) {
       if (c !== path.join(REPO, '.engine') && fs.existsSync(path.join(c, 'package.json'))) return c;
     }
   }
