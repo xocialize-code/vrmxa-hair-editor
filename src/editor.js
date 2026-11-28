@@ -2,7 +2,8 @@
 // Plain functions over a reactive object, so the panels and the viewport read the same thing and the tests can drive it
 // without a GPU.
 import { reactive, shallowRef, triggerRef } from 'vue';
-import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve } from './core/document.js';
+import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve, addRibbon, getRibbon, ribbonOfCurve, followEnds, convertRibbon, addAnchor } from './core/document.js';
+import { zipAt, zipParts } from './core/zip.js';
 import { sampleCurves } from './core/wall.js';
 import { insertProfilePoint, removeProfilePoint, paintMask, profilesOf } from './core/tube.js';
 import { wallMiddle } from './core/convert.js';
@@ -15,7 +16,9 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
   const doc = shallowRef(restore(storage) || newDocument());
   const history = createHistory(doc.value);
   const sel = reactive({ curves: [], walls: [], anchors: [], guides: [], group: null });
-  const ui = reactive({ drawing: null, undoName: null, redoName: null, message: '', revision: 0 });
+  // lock: drawing makes flat locks (V1's Lock mode), lockWidth their width (m, both sides), view the camera's direction
+  // in head space (the viewport keeps it), ribEnds the two anchors a flat lock being drawn starts between
+  const ui = reactive({ drawing: null, undoName: null, redoName: null, message: '', revision: 0, lock: false, lockWidth: 0.012, view: [0, 0, 1], ribEnds: null });
 
   function changed() {
     triggerRef(doc);
@@ -77,6 +80,16 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
         if (Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) < SAME_SPOT) return;
         appendAnchor(d, ui.drawing, p);
       }
+      else if (ui.lock && sel.anchors.length === 2 && sel.anchors.every((a) => d.anchors[a])) {
+        // a flat lock from two selected anchors (V1's branch): its root halfway between them, the click its next point
+        const [a, b] = sel.anchors;
+        const mid = [0, 1, 2].map((q) => (d.anchors[a][q] + d.anchors[b][q]) / 2);
+        const c = addCurve(d, [mid, p], { group: getCurve(d, d.curves.find((x) => x.anchors.includes(a))?.id)?.group || api.targetGroup() });
+        ui.drawing = c.id;
+        ui.ribEnds = [a, b];
+        clearSelection();
+        sel.curves = [c.id];
+      }
       else {
         // a curve of one anchor for now: it becomes a curve once a second anchor is placed (finishDrawing checks)
         const c = addCurve(d, [p], { group: api.targetGroup() });
@@ -92,7 +105,10 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       ui.drawing = null;
       if (!id) return null;
       const c = getCurve(doc.value, id);
+      const ends = ui.ribEnds;
+      ui.ribEnds = null;
       if (!c || c.anchors.length < 2) { removeItems(doc.value, [id]); prune(); changed(); ui.message = 'A curve needs at least 2 points'; return null; }
+      if (ui.lock) { const r = addRibbon(doc.value, c.id, { w: ui.lockWidth / 2, view: ui.view, ends }); commit(`Draw ${r?.name || c.name}`); return c; }
       commit(`Draw ${c.name}`);
       return c;
     },
@@ -107,6 +123,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       else c = addCurve(d, points, { group: api.targetGroup() });
       clearSelection();
       sel.curves = [c.id];
+      if (ui.lock) { const r = addRibbon(d, c.id, { w: ui.lockWidth / 2, view: ui.view }); commit(`Draw ${r?.name || c.name}`); return c; }
       commit(`Draw ${c.name}`);
       return c;
     },
@@ -131,6 +148,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
     /** Move anchors live (no undo step until commitMove). */
     setAnchors(positions) {
       for (const [id, p] of positions) moveAnchor(doc.value, id, p);
+      followEnds(doc.value); // a flat lock started between two anchors keeps its root between them
       changed();
     },
     commitMove() {
@@ -211,6 +229,60 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       commit(`Add ${r.crown.name}`);
       return r;
     },
+    // ---- flat locks and zip (phase 4b) ----
+    /** The selected curve made a flat lock (Lock mode on an existing curve). */
+    makeFlatLock() {
+      const d = doc.value;
+      if (sel.curves.length !== 1) { ui.message = 'Select one curve to make a flat lock of'; return null; }
+      const r = addRibbon(d, sel.curves[0], { w: ui.lockWidth / 2, view: ui.view });
+      if (!r) { ui.message = 'That curve is already a lock (walls, a profile or a flat lock)'; return null; }
+      commit(`Add ${r.name}`);
+      return r;
+    },
+    /** Width (m, both sides) and rotation (degrees) at anchors of a flat lock, live; all its anchors when none are given. */
+    setRibbonAt(ribbonId, anchorIds, { width, rot } = {}) {
+      const d = doc.value, r = getRibbon(d, ribbonId), c = r && getCurve(d, r.curve);
+      if (!c) return;
+      for (const a of anchorIds?.length ? anchorIds : c.anchors) {
+        if (!c.anchors.includes(a)) continue;
+        if (r.ends && a === c.anchors[0]) continue; // a branch's root width is the gap between its end anchors
+        const v = r.k[a] || { w: ui.lockWidth / 2, r: 0 };
+        r.k[a] = { w: width !== undefined ? Math.max(width / 2, 0) : v.w, r: rot !== undefined ? rot : v.r ?? 0 };
+      }
+      changed();
+    },
+    convertFlatLock(ribbonId) {
+      const d = doc.value;
+      const res = convertRibbon(d, ribbonId, sampleCurves(d));
+      if (!res) return null;
+      clearSelection();
+      sel.walls = [res.wall.id];
+      commit('Convert to curves and a wall');
+      return res;
+    },
+    plainCurve(ribbonId) {
+      const d = doc.value;
+      d.ribbons = (d.ribbons || []).filter((r) => r.id !== ribbonId);
+      commit('Plain curve');
+    },
+    /** How many curves would zip above and below the selected anchor. */
+    zipCounts() {
+      const d = doc.value;
+      if (sel.anchors.length !== 1) return { up: 0, down: 0 };
+      const parts = zipParts(d, sel.anchors[0], sampleCurves(d));
+      return { up: parts.filter((p) => p.up).length, down: parts.filter((p) => !p.up).length };
+    },
+    /** Zip the curves through the selected anchor into one trunk, above ('up') or below ('down') it. */
+    zip(side) {
+      const d = doc.value;
+      if (sel.anchors.length !== 1) { ui.message = 'Select the anchor the curves meet at'; return null; }
+      const r = zipAt(d, sel.anchors[0], side, sampleCurves(d));
+      if (!r) { ui.message = `Fewer than two curves run ${side === 'up' ? 'above' : 'below'} that anchor`; return null; }
+      sel.curves = r.curves;
+      commit(`Zip ${r.curves.length} curves`);
+      return r;
+    },
+
     // ---- profile locks and twist (phase 4a) ----
     /** A profile lock on the selected curve (one curve, without walls). */
     addProfile(profile = 'Quad') {
@@ -302,7 +374,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
     /** Change settings of a curve, wall or group live; `name` makes it an undo step (a slider's release). */
     setProps(kind, id, props, name = null) {
       const d = doc.value;
-      const it = kind === 'curve' ? getCurve(d, id) : kind === 'wall' ? getWall(d, id) : kind === 'guide' ? getGuide(d, id) : kind === 'tube' ? getTube(d, id) : getGroup(d, id);
+      const it = kind === 'curve' ? getCurve(d, id) : kind === 'wall' ? getWall(d, id) : kind === 'guide' ? getGuide(d, id) : kind === 'tube' ? getTube(d, id) : kind === 'ribbon' ? getRibbon(d, id) : getGroup(d, id);
       if (!it) return;
       Object.assign(it, props);
       if (name) commit(name); else changed();
@@ -321,6 +393,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       for (const c of d.curves) if (curves.has(c.id)) c.group = groupId;
       for (const w of d.walls) if (curves.has(w.a) || curves.has(w.b)) w.group = getCurve(d, w.a).group;
       for (const u of d.tubes || []) if (curves.has(u.curve)) u.group = groupId;
+      for (const r of d.ribbons || []) if (curves.has(r.curve)) r.group = groupId;
       commit(`Move to ${getGroup(d, groupId)?.name}`);
     },
 

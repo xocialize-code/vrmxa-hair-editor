@@ -78,6 +78,12 @@ const FREEHAND_PX = 6;
 function onDownCapture(e) {
   if (!stage.value || !view || e.button !== 0) return;
   if (props.tool === 'draw') {
+    // the direction the camera looks, in head space: a flat lock drawn now faces it
+    const dir = new THREE.Vector3();
+    stage.value.camera.getWorldDirection(dir);
+    const inv = new THREE.Matrix4().copy(headBone.matrixWorld).invert();
+    dir.transformDirection(inv);
+    ed.ui.view = [-dir.x, -dir.y, -dir.z];
     // an existing anchor under the pointer: the curve starts from it or runs into it (a fork, a shared root or tip)
     const a = pickNearest(view.anchors, toScreen, e.clientX, e.clientY, 10);
     const p = a ? ed.document.anchors[a.id].slice() : onHead(e);

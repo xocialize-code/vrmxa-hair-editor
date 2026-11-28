@@ -22,7 +22,7 @@ import { hairGlb, hairItem, documentFromItem, LICENCES } from './core/export.js'
 import { serializeDocument } from './core/document.js';
 import { mergeWorn } from '@vrmxa-core/closet/avatar.js';
 import { createEditor } from './editor.js';
-import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS, tubeOfCurve } from './core/document.js';
+import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS, tubeOfCurve, ribbonOfCurve, curveTaken } from './core/document.js';
 import { APP_NAME, CREDIT_TEXT, CREDIT_URL } from './credit.js';
 import { look, toggleLook } from '@/theme.js';
 
@@ -130,7 +130,19 @@ const groups = computed(() => { const d = live(); return d.groups.map((g) => ({
 })); });
 const curve = computed(() => { const d = live(); const c = ed.sel.curves.length === 1 ? getCurve(d, ed.sel.curves[0]) : null; return c && { ...c }; });
 const tube = computed(() => { const d = live(); const u = curve.value ? tubeOfCurve(d, curve.value.id) : null; return u && structuredClone(u); });
-const curveWalled = computed(() => { const d = live(); return !!curve.value && d.walls.some((w) => w.a === curve.value.id || w.b === curve.value.id); });
+const curveWalled = computed(() => { const d = live(); return !!curve.value && curveTaken(d, curve.value.id); });
+const ribbon = computed(() => { const d = live(); const r = curve.value ? ribbonOfCurve(d, curve.value.id) : null; return r && structuredClone(r); });
+// the width and rotation shown for a flat lock: at the selected anchor of its curve, else at its middle anchor
+const ribAt = computed(() => {
+  const r = ribbon.value, c = curve.value;
+  if (!r || !c) return null;
+  const a = ed.sel.anchors.find((x) => c.anchors.includes(x)) || c.anchors[Math.floor(c.anchors.length / 2)];
+  const v = r.k[a] || { w: ed.ui.lockWidth / 2, r: 0 };
+  return { anchor: a, width: v.w * 2, rot: v.r ?? 0, some: ed.sel.anchors.some((x) => c.anchors.includes(x)) };
+});
+const ribTargets = () => { const c = curve.value; const picked = ed.sel.anchors.filter((x) => c.anchors.includes(x)); return picked.length ? picked : null; };
+const zipN = computed(() => { live(); return ed.sel.anchors.length === 1 ? ed.zipCounts() : { up: 0, down: 0 }; });
+const drawModes = [{ value: false, label: 'Curve', icon: 'pencil', title: 'Draw curves' }, { value: true, label: 'Flat lock', icon: 'layers', title: 'Draw flat locks: a strip along the line (V1\'s Lock mode). Select two anchors first to branch from between them' }];
 const setTube = (k, i, v) => { const u = tube.value; if (!u) return; const arr = [...u[k]]; arr[i] = v; ed.setProps('tube', u.id, { [k]: arr }); };
 const wall = computed(() => { const d = live(); const w = ed.sel.walls.length === 1 ? getWall(d, ed.sel.walls[0]) : null; return w && { ...w }; });
 const group = computed(() => { const d = live(); const g = ed.sel.group ? getGroup(d, ed.sel.group) : null; return g && { ...g }; });
@@ -228,6 +240,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <Btn v-if="ed.sel.walls.length === 1" id="split-wall" class="grow" icon="split" title="Split the wall along its middle with a new curve" @click="ed.splitSelectedWall(view?.head)">Split</Btn>
           <Btn id="delete" class="grow" icon="trash-2" :disabled="!ed.sel.curves.length && !ed.sel.walls.length && !ed.sel.anchors.length && !ed.sel.guides.length" title="Delete the selection (⌫)" @click="ed.deleteSelected()">Delete</Btn>
         </div>
+        <template v-if="tool === 'draw'">
+          <Segmented id="draw-mode" class="mt-2" :model-value="ed.ui.lock" :options="drawModes" block label="Draw" @update:model-value="(v) => (ed.ui.lock = v)" />
+          <Slider v-if="ed.ui.lock" id="lock-width" class="mt-2" name="Width" :value="ed.ui.lockWidth" :min="0.002" :max="0.06" :step="0.0005" :display="mm(ed.ui.lockWidth)" :reset-to="0.012" @update:value="(v) => (ed.ui.lockWidth = v)" />
+        </template>
         <Note v-if="ed.ui.message" class="mt-2" kind="warn">{{ ed.ui.message }}</Note>
         <div id="outliner" class="mt-2">
           <template v-for="g in groups" :key="g.id">
@@ -289,7 +305,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             </template>
             <Btn v-else id="twist-add" class="mt-2" variant="ghost" icon="rotate-cw" block @click="ed.addTwistTo(tube.id); tool = 'twist'">Add twist</Btn>
           </template>
-          <Btn v-else-if="!curveWalled" id="add-profile" class="mt-2" variant="ghost" icon="shapes" block title="Make a lock of this one curve by sweeping a profile along it" @click="ed.addProfile()">Add profile</Btn>
+          <template v-else-if="ribbon">
+            <div class="caption" style="margin-top: 16px">{{ ribbon.name }} · a flat strip along this curve{{ ribbon.ends ? ', branching from two anchors' : '' }}</div>
+            <div class="caption mt-2">{{ ribAt.some ? 'At the selected anchors' : 'At every anchor (select anchors to set them one by one)' }}</div>
+            <Slider id="flat-width" class="mt-2" name="Width" :value="ribAt.width" :min="0" :max="0.08" :step="0.0005" :display="mm(ribAt.width)" @update:value="(v) => ed.setRibbonAt(ribbon.id, ribTargets(), { width: v })" @release="ed.commitProps('Flat lock width')" />
+            <Slider id="flat-rot" name="Rotation" :value="ribAt.rot" :min="-180" :max="180" :step="1" centred :reset-to="0" :display="deg(ribAt.rot)" @update:value="(v) => ed.setRibbonAt(ribbon.id, ribTargets(), { rot: v })" @release="ed.commitProps('Flat lock rotation')" />
+            <Slider id="flat-smooth" name="Smoothing" :value="ribbon.smooth" :display="pct(ribbon.smooth)" :reset-to="0.4" @update:value="(v) => ed.setProps('ribbon', ribbon.id, { smooth: v })" @release="ed.commitProps('Flat lock smoothing')" />
+            <Slider id="flat-tip" name="Tip" :value="ribbon.tip" :min="0" :max="0.8" :step="0.01" :display="pct(ribbon.tip)" :reset-to="0.25" @update:value="(v) => ed.setProps('ribbon', ribbon.id, { tip: v })" @release="ed.commitProps('Flat lock tip')" />
+            <div style="display: flex; gap: 6px" class="mt-2">
+              <Btn id="flat-convert" class="grow" icon="check" title="Two curves along its edges and a wall between them, as any lock" @click="ed.convertFlatLock(ribbon.id)">Convert to curves and a wall</Btn>
+              <Btn id="flat-plain" variant="ghost" icon="pencil" title="Back to a plain curve" @click="ed.plainCurve(ribbon.id)">Plain</Btn>
+            </div>
+          </template>
+          <div v-else-if="!curveWalled" style="display: flex; gap: 6px" class="mt-2">
+            <Btn id="add-profile" class="grow" variant="ghost" icon="shapes" title="Make a lock of this one curve by sweeping a profile along it" @click="ed.addProfile()">Add profile</Btn>
+            <Btn id="make-flat" class="grow" variant="ghost" icon="layers" title="Make a flat strip along this curve (V1's Lock mode)" @click="ed.makeFlatLock()">Flat lock</Btn>
+          </div>
         </template>
         <template v-else-if="wall">
           <div class="caption">{{ wall.name }} · {{ getCurve(doc, wall.a)?.name }} to {{ getCurve(doc, wall.b)?.name }}</div>
@@ -316,7 +347,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <Slider id="guide-blend" name="Fade" :value="guide.blend" :display="pct(guide.blend)" :reset-to="1" @update:value="(v) => ed.setProps('guide', guide.id, { blend: v })" @release="ed.commitProps('Guide fade')" />
         </template>
         <template v-else-if="ed.sel.anchors.length">
-          <div class="caption">{{ ed.sel.anchors.length }} anchor{{ ed.sel.anchors.length === 1 ? '' : 's' }} selected. Drag to move{{ ed.sel.anchors.length >= 2 ? ', or weld them into one (J)' : '' }}.</div>
+          <div class="caption">{{ ed.sel.anchors.length }} anchor{{ ed.sel.anchors.length === 1 ? '' : 's' }} selected. Drag to move{{ ed.sel.anchors.length >= 2 ? ', or weld them into one (J)' : '' }}{{ ed.sel.anchors.length === 2 ? '. In Flat lock drawing, a new lock branches from between them' : '' }}.</div>
+          <div v-if="zipN.up >= 2 || zipN.down >= 2" style="display: flex; gap: 6px" class="mt-2">
+            <Btn v-if="zipN.up >= 2" id="zip-up" class="grow" variant="ghost" icon="merge" :title="`Pull the ${zipN.up} curves above this anchor into one trunk`" @click="ed.zip('up')">Zip {{ zipN.up }} above</Btn>
+            <Btn v-if="zipN.down >= 2" id="zip-down" class="grow" variant="ghost" icon="merge" :title="`Pull the ${zipN.down} curves below this anchor into one trunk`" @click="ed.zip('down')">Zip {{ zipN.down }} below</Btn>
+          </div>
         </template>
         <template v-else>
           <div class="caption">Nothing selected. Draw curves on the head, select two and add a wall. Select a group for its colour and how it converts.</div>

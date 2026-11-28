@@ -12,7 +12,7 @@ It will also become the **Locks** way of the Hair Studio in VRMXA Avatar Studio.
 |---|---|
 | Licence | [Apache-2.0](LICENSE), with the credit and terms in [NOTICE](NOTICE), which forks keep |
 | What V1 holds, and what each part becomes | [V1-INVENTORY.md](V1-INVENTORY.md) |
-| State | Phases 1–5 and 4a: curves drawn on Spec's head, walls, guides, mirrored groups, a crown, welded trunks and Scissors; conversion to one quad mesh per group (Walls / Mesh display); **rigging** (a chain per lock, forks as chains branching from their host, crowns on the head, mirrored chains) and **export** to a VRMXW hair item with its spring bones and this document inside (Export), which Open reads back; **Try on** wears the hair on Spec with a clip playing; **profile locks** (a profile swept along one curve: start, middle and end profiles, radius, rotation, a narrowing tip) with **twist** painted along them (T). Next: Lock mode and joining locks (4b), then the standalone finish (6) |
+| State | Phases 1–5, 4a and 4b: curves drawn on Spec's head, walls, guides, mirrored groups, a crown, welded trunks and Scissors; conversion to one quad mesh per group (Walls / Mesh display); **rigging** (a chain per lock, forks as chains branching from their host, crowns on the head, mirrored chains) and **export** to a VRMXW hair item with its spring bones and this document inside (Export), which Open reads back; **Try on** wears the hair on Spec with a clip playing; **profile locks** (a profile swept along one curve: start, middle and end profiles, radius, rotation, a narrowing tip) with **twist** painted along them (T); **flat locks** (Draw → Flat lock: a strip with a width and rotation at each anchor, branching from two selected anchors, convertible into curves and a wall) and **zip** (a selected anchor's curves pulled into one trunk). Next: joining locks, then volume, parting roots and tapered profiles (4c) |
 
 ## Run
 
@@ -44,7 +44,7 @@ npm run build
 |---|---|
 | `src/App.vue` | The one screen: tools, viewport, display panel, About with the credit |
 | `src/viewport/` | `Viewport.vue` (Spec on the studio's stage, `src/studio/stage/engine.js`), `overlay.js` (lines and anchors on either backend) |
-| `src/core/` | The editor's model and maths, with no DOM and no three objects: `document.js` (format, validator, limits), `curve.js`, `wall.js`, `rows.js` (where loops go), `convert.js` (to quads), `crown.js`, `tube.js` (profile locks and twist), `rig.js` (bones and weights), `export.js` (the hair item), `history.js` |
+| `src/core/` | The editor's model and maths, with no DOM and no three objects: `document.js` (format, validator, limits), `curve.js`, `wall.js`, `rows.js` (where loops go), `convert.js` (to quads), `crown.js`, `tube.js` (profile locks and twist), `ribbon.js` (flat locks), `zip.js`, `rig.js` (bones and weights), `export.js` (the hair item), `history.js` |
 | `src/editor.js` | The editor's state and actions over the document: what the panels and the viewport call |
 | `src/viewport/hairView.js` | What the viewport draws for a document, and picking |
 | `src/credit.js` | The credit line, in one place |

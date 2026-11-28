@@ -20,7 +20,7 @@ import { dist } from './vec.js';
 
 const HEAD = 'head';
 // a joint key's mirror image: c3:1 ↔ c3~m:1 (the head is its own)
-const mirrorKey = (k) => (k === HEAD ? HEAD : k.replace(/^([ct]\d+)(~m)?(:\d+)?$/, (s, c, m, j) => `${c}${m ? '' : '~m'}${j || ''}`));
+const mirrorKey = (k) => (k === HEAD ? HEAD : k.replace(/^([ctr]\d+)(~m)?(:\d+)?$/, (s, c, m, j) => `${c}${m ? '' : '~m'}${j || ''}`));
 
 /** '#rrggbb' → the root and tip colours of the GLB writer's ramp (sRGB 0…1): the tip as picked, the root a shade darker. */
 export function colorRamp(hex) {
@@ -60,7 +60,7 @@ export function rigDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc)
   const addChain = (lock, li, plan, parent, kind = 'c') => {
     if (!plan) return null;
     const n = String(li + 1).padStart(2, '0');
-    const label = kind === 't' ? 'HairProfile' : 'HairLock';
+    const label = kind === 't' ? 'HairProfile' : kind === 'r' ? 'HairFlat' : 'HairLock';
     const c = { key: `${kind}${li}`, name: `${label}_${n}`, joints: plan.joints, spring: plan.spring, parent, group: lock.group };
     chains.push(c);
     if (sym(lock.group)) {
@@ -135,22 +135,25 @@ export function rigDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc)
     return out;
   };
 
+  function alongChain(item, index, m, kind, uOf) {
+    const spine = spineOf(m.cent);
+    let rs = 0, rn = 0;
+    for (let k = 0; k < m.rows - 1; k++) for (let j = 0; j < m.cols; j++) { rs += dist(m.pos[k * m.cols + j], m.cent[k]); rn++; }
+    const plan = planChain(spine, rn ? rs / rn : 0.01, settings);
+    const chain = addChain(item, index, plan, HEAD, kind);
+    const rowW = spine.along.map((a) => onChain(plan, chain, HEAD, a));
+    const L = spine.length || 1;
+    return m.pos.map((_, v) => { const r = Math.floor(v / m.cols), j = v % m.cols; return { w: rowW[r], uv: [uOf(j), spine.along[r] / L] }; });
+  }
+
   const converted = convertDocument(doc, {
     head, samples,
     attr: {
       lock: lockAttr,
       crown: (_k, m) => m.pos.map(() => ({ w: [[HEAD, 1]], uv: [0.5, 0] })),
-      // a profile lock: one chain along its ring centres, weighted by ring like a lock by loop
-      tube: (u, ti, m) => {
-        const spine = spineOf(m.cent);
-        let rs = 0, rn = 0;
-        for (let k = 0; k < m.rows - 1; k++) for (let j = 0; j < m.cols; j++) { rs += dist(m.pos[k * m.cols + j], m.cent[k]); rn++; }
-        const plan = planChain(spine, rn ? rs / rn : 0.01, settings);
-        const chain = addChain(u, ti, plan, HEAD, 't');
-        const rowW = spine.along.map((a) => onChain(plan, chain, HEAD, a));
-        const L = spine.length || 1;
-        return m.pos.map((_, v) => { const r = Math.floor(v / m.cols), j = v % m.cols; return { w: rowW[r], uv: [j / m.cols, spine.along[r] / L] }; });
-      },
+      // a profile lock or a flat lock: one chain along its loop centres, weighted by loop like a walled lock
+      tube: (u, ti, m) => alongChain(u, ti, m, 't', (j) => j / m.cols),
+      ribbon: (r, ri, m) => alongChain(r, ri, m, 'r', (j) => j),
       mirror: (a) => ({ ...a, w: a.w.map(([k, w]) => [mirrorKey(k), w]) }),
       merge: (list) => ({ w: mergeWeights(list.map((a) => a.w)), uv: list[0].uv }),
     },

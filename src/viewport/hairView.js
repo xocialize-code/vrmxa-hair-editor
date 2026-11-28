@@ -5,6 +5,7 @@ import { sampleCurves, buildWalls, SPEC_HEAD } from '../core/wall.js';
 import { convertDocument, pointAt, convOf } from '../core/convert.js';
 import { crownMesh } from '../core/crown.js';
 import { tubeMesh, MASK_N } from '../core/tube.js';
+import { ribbonMesh } from '../core/ribbon.js';
 import { SAMPLES_PER_SPAN } from '../core/wall.js';
 
 const CURVE = '#e8e8e8', CURVE_SEL = null, ANCHOR = '#ffffff', GHOST = '#ffaa33', GUIDE = '#5fe39a';
@@ -98,6 +99,21 @@ export function createHairView(overlay, { accent = '#2f6fed', head = SPEC_HEAD }
           if (cw.length) parts.push(overlay.anchors(cw, { color: TWIST_CW, radius: head.scale * 0.007 }));
           if (ccw.length) parts.push(overlay.anchors(ccw, { color: TWIST_CCW, radius: head.scale * 0.007 }));
         }
+      }
+      // flat locks: their strip, live, with its edges
+      for (const r of doc.ribbons || []) {
+        const c = doc.curves.find((x) => x.id === r.curve);
+        const g = doc.groups.find((x) => x.id === r.group);
+        const ends = r.ends && r.ends.every((a) => doc.anchors[a]) ? r.ends.map((a) => doc.anchors[a]) : null;
+        const m = c && ribbonMesh(r, samples.get(r.curve), c.anchors, { conv: convOf(g), per: SAMPLES_PER_SPAN, center: head.center, ends });
+        if (!m) continue;
+        const on = selCurves.has(r.curve);
+        parts.push(overlay.mesh(m.pos, m.faces, { color: color.get(r.group) || '#6b4a3a', opacity: wallOpacity, emissive: on ? sel.accent : 0x000000 }));
+        if (g?.sym) parts.push(overlay.mesh(mirrorPts(m.pos), m.faces.map((f) => f.slice().reverse()), { color: color.get(r.group) || '#6b4a3a', opacity: 0.45 }));
+        const edges = [];
+        for (let k = 0; k < m.rows - 1; k++) for (const j of [0, 1]) edges.push([m.pos[k * 2 + j], m.pos[(k + 1) * 2 + j]]);
+        for (let k = 0; k < m.rows; k++) edges.push([m.pos[k * 2], m.pos[k * 2 + 1]]);
+        parts.push(overlay.segments(edges, { color: on ? sel.accent : '#ffffff', opacity: on ? 0.8 : 0.3 }));
       }
       // a mirrored group: its walls and curves shown faint on the other side of the head (V1's live mirror)
       const mirrored = new Set(doc.groups.filter((g) => g.sym).map((g) => g.id));
