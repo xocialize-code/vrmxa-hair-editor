@@ -98,34 +98,83 @@ export function autoRadius(doc, line, samples) {
   return clamp(r, L * 0.02, L * 0.2);
 }
 
+// ---- curls and waves (V1's Curls and Noise extras, hair-modeler.html 9652–9750) -----------------------------------
+// curl: { r: [4 coil radii, m], d: [4 turns per quarter], phase (degrees), follow } — the centre line winds round its
+// path: r and d at the root, 1/3, 2/3 and the tip, smooth between (V1's four); with follow the profile turns with it.
+// wave: { amp (m), freq (waves over the lock), rot (degrees: the plane it waves in, turned about the line), pure (0…1:
+// from V1's irregular mix of waves to one clean sine), seed } — the centre line waves to and fro in one plane.
+export const CURL_DEFAULTS = Object.freeze({ d: [1.5, 1.5, 1.5, 1.5], phase: 0, follow: false }); // r: 1.5 × the radius
+export const WAVE_DEFAULTS = Object.freeze({ freq: 3, rot: 0, pure: 1, seed: 1 }); // amp: the radius
+const four = (v, t) => { const u = clamp(t, 0, 1) * 3, k = Math.min(Math.floor(u), 2), s = ease(u - k); return v[k] + (v[k + 1] - v[k]) * s; };
+const rootIn = (t) => ease(clamp(t / 0.08, 0, 1)); // the root stays where it is
+export const curlTurns = (c) => c.d.reduce((s, v) => s + v, 0);
+
+// the centre line displaced by the curl and wave, and the extra turn of the profile: V1's applyExtras (curl, noise)
+function applyCurlWave(tube, F) {
+  const n = F.length, off = F.map(() => [0, 0, 0]), turn = new Array(n).fill(0);
+  const w = tube.wave;
+  if (w && w.amp > 0) {
+    const seed = (w.seed ?? 1) * 12.9898, ph = (k) => (Math.sin(seed * (k + 1) * 78.233) * 43758.5453) % (2 * Math.PI);
+    const a = ((w.rot || 0) * Math.PI) / 180, k1 = clamp(w.pure ?? 1, 0, 1);
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), q = 2 * Math.PI * (w.freq || 1) * t, f = F[i];
+      const U = add(scale(f.N, Math.cos(a)), scale(f.B, Math.sin(a)));
+      const s1 = (0.75 * Math.sin(q + ph(0)) + 0.25 * Math.sin(2.13 * q + ph(1))) * (1 - k1) + Math.sin(q + ph(0)) * k1;
+      off[i] = add(off[i], scale(U, w.amp * rootIn(t) * s1));
+    }
+  }
+  const c = tube.curl;
+  if (c) {
+    let th = ((c.phase || 0) * Math.PI) / 180;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      if (i) th += (2 * Math.PI * four(c.d, t) * 4) / (n - 1); // d turns per quarter of the lock
+      const R = four(c.r, t) * rootIn(t), f = F[i];
+      off[i] = add(off[i], add(scale(f.N, R * Math.cos(th)), scale(f.B, R * Math.sin(th))));
+      if (c.follow) turn[i] += th;
+    }
+  }
+  return { P: F.map((f, i) => add(f.p, off[i])), turn };
+}
+
 /**
- * The rings of a tube: its loops placed along the curve by the group's loop settings, each the profile at that share
- * of the length, sized, turned (rotation + twist) and carried on the curve's frames.
- * → { rings: [[[x, y, z], …], …], cent: ring centres, along: distance along the curve (m) } or null
+ * The rings of a tube: its loops placed along its centre line (curled and waved when it has them) by the group's loop
+ * settings, each the profile at that share of the curve, sized, turned (rotation, twist, a following curl) and carried
+ * on the line's frames. → { rings: [[[x, y, z], …], …], cent: ring centres, along: distance along the line (m) } or null
  */
 export function tubeRings(tube, line, { conv = CONV_DEFAULTS, center = [0, 0, 0] } = {}) {
   if (!line || line.length < 2 || polylineLength(line) < 1e-6) return null;
-  const P = resample(line, NS);
-  const F = framesAlong(P, center);
+  // more samples for a lock that curls or waves a lot (V1's extraRings)
+  let n = NS;
+  if (tube.curl) n = Math.max(n, curlTurns(tube.curl) * 24 + 24);
+  if (tube.wave?.amp > 0) n = Math.max(n, (tube.wave.freq || 1) * 16 + 24);
+  n = Math.min(Math.round(n), 900);
+  const P0 = resample(line, n);
+  let F = framesAlong(P0, center), turn = null;
+  if (tube.curl || tube.wave?.amp > 0) { const r = applyCurlWave(tube, F); F = framesAlong(r.P, center); turn = r.turn; }
+  const P = F.map((f) => f.p);
   const L = [0];
-  for (let i = 1; i < NS; i++) L.push(L[i - 1] + dist(P[i], P[i - 1]));
-  const total = L[NS - 1];
+  for (let i = 1; i < n; i++) L.push(L[i - 1] + dist(P[i], P[i - 1]));
   const rows = spineRows(P, { ...CONV_DEFAULTS, ...conv });
   const tw = tube.twist;
   const rings = [], cent = [], along = [];
   for (const r of rows) {
-    const i = clamp(Math.floor(r.f), 0, NS - 2), s = r.f - i;
+    const i = clamp(Math.floor(r.f), 0, n - 2), s = r.f - i;
     const p = atF(P, r.f);
-    const a0 = L[i] + (L[i + 1] - L[i]) * s, t = total > 0 ? a0 / total : 0;
+    // t: the share of the curve (the samples are even along it), which the profiles, radius and painted weights follow
+    const t = r.f / (n - 1), a0 = L[i] + (L[i + 1] - L[i]) * s;
     // the frame between samples i and i+1, carried on (no twist of its own)
     const f0 = F[i], f1 = F[i + 1];
     const T = normalize(add(scale(f0.T, 1 - s), scale(f1.T, s)));
-    let N = normalize(sub(add(scale(f0.N, 1 - s), scale(f1.N, s)), scale(T, dot(add(scale(f0.N, 1 - s), scale(f1.N, s)), T))));
+    const Nm = add(scale(f0.N, 1 - s), scale(f1.N, s));
+    const N = normalize(sub(Nm, scale(T, dot(Nm, T))));
     const B = normalize(cross(N, T));
-    const ang = (tri(tube.rot[0], tube.rot[1], tube.rot[2], t) * Math.PI) / 180 + (tw ? ((tw.deg ?? 180) * Math.PI / 180) * TWIST_CW * maskAt(tw.mask, t) : 0);
-    const n = add(scale(N, Math.cos(ang)), scale(B, Math.sin(ang))), b = sub(scale(B, Math.cos(ang)), scale(N, Math.sin(ang)));
+    const ang = (tri(tube.rot[0], tube.rot[1], tube.rot[2], t) * Math.PI) / 180
+      + (tw ? ((tw.deg ?? 180) * Math.PI / 180) * TWIST_CW * maskAt(tw.mask, t) : 0)
+      + (turn ? turn[i] + (turn[i + 1] - turn[i]) * s : 0);
+    const nn = add(scale(N, Math.cos(ang)), scale(B, Math.sin(ang))), b = sub(scale(B, Math.cos(ang)), scale(N, Math.sin(ang)));
     const rad = tubeRadius(tube, t);
-    rings.push(profAt(tube, t).map(([x, y]) => add(add(p, scale(b, x * rad)), scale(n, y * rad))));
+    rings.push(profAt(tube, t).map(([x, y]) => add(add(p, scale(b, x * rad)), scale(nn, y * rad))));
     cent.push(p);
     along.push(a0);
   }

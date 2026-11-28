@@ -2,7 +2,7 @@
 // Plain functions over a reactive object, so the panels and the viewport read the same thing and the tests can drive it
 // without a GPU.
 import { reactive, shallowRef, triggerRef } from 'vue';
-import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve, addRibbon, getRibbon, ribbonOfCurve, followEnds, convertRibbon, addAnchor } from './core/document.js';
+import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve, addCurl, addWave, addRibbon, getRibbon, ribbonOfCurve, followEnds, convertRibbon, addAnchor } from './core/document.js';
 import { zipAt, zipParts } from './core/zip.js';
 import { sampleCurves } from './core/wall.js';
 import { insertProfilePoint, removeProfilePoint, paintMask, profilesOf } from './core/tube.js';
@@ -300,6 +300,23 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       if (tw) commit('Add twist');
       return tw;
     },
+    addCurlTo(tubeId) { const c = addCurl(doc.value, tubeId); if (c) commit('Add curls'); return c; },
+    addWaveTo(tubeId) { const w = addWave(doc.value, tubeId); if (w) commit('Add waves'); return w; },
+    removeCurl(tubeId) { const t = getTube(doc.value, tubeId); if (t?.curl) { t.curl = null; commit('Remove curls'); } },
+    removeWave(tubeId) { const t = getTube(doc.value, tubeId); if (t?.wave) { t.wave = null; commit('Remove waves'); } },
+    /** Curl settings, live: radius and turns set all four places at once; `way` −1 winds it the other way round. */
+    setCurl(tubeId, { radius, turns, way, phase, follow } = {}) {
+      const t = getTube(doc.value, tubeId);
+      if (!t?.curl) return;
+      const c = t.curl;
+      if (radius !== undefined) c.r = [radius, radius, radius, radius];
+      const sign = way ?? Math.sign(c.d[0] || 1);
+      if (turns !== undefined || way !== undefined) { const q = (turns ?? Math.abs(c.d.reduce((s, v) => s + v, 0))) / 4; c.d = [q, q, q, q].map((v) => sign * v); }
+      if (phase !== undefined) c.phase = phase;
+      if (follow !== undefined) c.follow = follow;
+      changed();
+    },
+    setWave(tubeId, props) { const t = getTube(doc.value, tubeId); if (!t?.wave) return; Object.assign(t.wave, props); changed(); },
     removeTwist(tubeId) {
       const t = getTube(doc.value, tubeId);
       if (!t?.twist) return;

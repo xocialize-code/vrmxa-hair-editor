@@ -14,8 +14,9 @@
 //                                                       through its hits (t: share of the curve's length from its first
 //                                                       anchor); within `radius` loop steps the loops are `density` times
 //                                                       as many, fading out over the outer `blend` share of the radius
-//     tubes:   [{ id, group, name, curve, profs, r, rot, collapse, tipLen, twist }],   a lock swept along one curve
-//                                                       (a profile modifier, tube.js); twist: { deg, mask } or null
+//     tubes:   [{ id, group, name, curve, profs, r, rot, collapse, tipLen, twist, curl, wave }],   a lock swept along
+//                                                       one curve (a profile modifier, tube.js); twist: { deg, mask },
+//                                                       curl: { r, d, phase, follow }, wave: { amp, freq, rot, pure, seed }, or null
 //     ribbons: [{ id, group, name, curve, k: { [anchor]: { w, r } }, smooth, tip, view, ends }],   a flat lock along one
 //                                                       curve (V1's Lock mode, ribbon.js); ends: null or the two anchors
 //                                                       a branch starts between
@@ -27,7 +28,7 @@
 // (Stylized HairMesh Creator 1.0.3 by catarackta: NEW_CURVE, makeSurface).
 import { EDITOR_VERSION } from './version.js';
 import { CONV_DEFAULTS } from './rows.js';
-import { TUBE_DEFAULTS, TWIST_DEFAULTS, MASK_N, profilesOf, autoRadius } from './tube.js';
+import { TUBE_DEFAULTS, TWIST_DEFAULTS, MASK_N, profilesOf, autoRadius, CURL_DEFAULTS, WAVE_DEFAULTS } from './tube.js';
 import { RIBBON_DEFAULTS, ribbonEdges } from './ribbon.js';
 
 export const FORMAT = 'vrmxa-hair-editor';
@@ -279,6 +280,9 @@ export function bakeMirror(doc, groupId) {
       ...structuredClone(u), id: newId(doc, 't'), group: m.id, name: `${u.name} mirror`, curve: cmap.get(u.curve),
       profs: u.profs.map((P) => P.map(([x, y]) => [-x, y]).reverse()), rot: u.rot.map((d) => -d),
       twist: u.twist ? { ...u.twist, deg: -u.twist.deg, mask: [...u.twist.mask] } : null,
+      // a mirror image coils and waves the other way round
+      curl: u.curl ? { ...u.curl, r: [...u.curl.r], d: u.curl.d.map((v) => -v), phase: -u.curl.phase } : null,
+      wave: u.wave ? { ...u.wave, rot: -u.wave.rot } : null,
     });
   }
   for (const r of (doc.ribbons || []).filter((x) => x.group === g.id && cmap.has(x.curve))) {
@@ -317,7 +321,7 @@ export function addTube(doc, curveId, { profile = 'Quad', radius = null, samples
   const r = radius ?? autoRadius(doc, line, samples || new Map());
   const tube = {
     id: newId(doc, 't'), group: c.group, name: nextName(doc.tubes || [], 'Profile'), curve: c.id,
-    profs: profilesOf(profile), r: [r, r * 0.8, r * 0.6], rot: [...TUBE_DEFAULTS.rot], collapse: TUBE_DEFAULTS.collapse, tipLen: TUBE_DEFAULTS.tipLen, twist: null, // tapering root to tip (V1 starts them equal)
+    profs: profilesOf(profile), r: [r, r * 0.8, r * 0.6], rot: [...TUBE_DEFAULTS.rot], collapse: TUBE_DEFAULTS.collapse, tipLen: TUBE_DEFAULTS.tipLen, twist: null, curl: null, wave: null, // tapering root to tip (V1 starts them equal)
   };
   (doc.tubes ||= []).push(tube);
   return tube;
@@ -372,6 +376,22 @@ export function convertRibbon(doc, ribbonId, samples, { per = 16 } = {}) {
   doc.ribbons = doc.ribbons.filter((x) => x.id !== r.id);
   removeItems(doc, [c.id]);
   return { left, right, wall };
+}
+
+/** Curls on a tube: V1's defaults, the coil 1.5 times the lock's start radius, 1.5 turns a quarter. */
+export function addCurl(doc, tubeId) {
+  const t = getTube(doc, tubeId);
+  if (!t) return null;
+  const r = t.r[0] * 1.5;
+  t.curl ||= { r: [r, r, r, r], d: [...CURL_DEFAULTS.d], phase: CURL_DEFAULTS.phase, follow: CURL_DEFAULTS.follow };
+  return t.curl;
+}
+/** Waves on a tube: one clean sine in one plane, as deep as the lock's start radius, three over its length. */
+export function addWave(doc, tubeId) {
+  const t = getTube(doc, tubeId);
+  if (!t) return null;
+  t.wave ||= { amp: t.r[0], ...WAVE_DEFAULTS };
+  return t.wave;
 }
 
 /** A tube's twist, started empty (no weight anywhere yet: the brush paints it). */
@@ -441,7 +461,7 @@ export function fillDefaults(doc) {
   out.guides = (out.guides || []).map((u) => ({ ...GUIDE_DEFAULTS, ...u }));
   out.crowns = out.crowns || [];
   out.ribbons = (out.ribbons || []).map((r) => ({ ...RIBBON_DEFAULTS, ends: null, ...r }));
-  out.tubes = (out.tubes || []).map((u) => ({ ...TUBE_DEFAULTS, twist: null, ...u, rot: u.rot || [...TUBE_DEFAULTS.rot] }));
+  out.tubes = (out.tubes || []).map((u) => ({ ...TUBE_DEFAULTS, twist: null, curl: null, wave: null, ...u, rot: u.rot || [...TUBE_DEFAULTS.rot] }));
   return out;
 }
 
@@ -551,6 +571,22 @@ export function validateDocument(doc) {
       const tw = u.twist;
       if (!isNum(tw.deg) || Math.abs(tw.deg) > 1440) err(`${p}.twist.deg`, 'is not −1440–1440°');
       if (!Array.isArray(tw.mask) || tw.mask.length !== MASK_N || !tw.mask.every((v) => isNum(v) && v >= -1 && v <= 1)) err(`${p}.twist.mask`, `is not ${MASK_N} weights −1–1`);
+    }
+    const four = (v, lo, hi) => Array.isArray(v) && v.length === 4 && v.every((x) => isNum(x) && x >= lo && x <= hi);
+    if (u.curl != null) {
+      const c = u.curl;
+      if (!four(c.r, 0, LIMITS.radius)) err(`${p}.curl.r`, `is not four radii 0–${LIMITS.radius} m`);
+      if (!four(c.d, -8, 8)) err(`${p}.curl.d`, 'is not four turns a quarter, −8–8');
+      if (!isNum(c.phase) || Math.abs(c.phase) > 720) err(`${p}.curl.phase`, 'is not −720–720°');
+      if (typeof c.follow !== 'boolean') err(`${p}.curl.follow`, 'is not true or false');
+    }
+    if (u.wave != null) {
+      const w = u.wave;
+      if (!isNum(w.amp) || w.amp < 0 || w.amp > LIMITS.radius) err(`${p}.wave.amp`, `is not 0–${LIMITS.radius} m`);
+      if (!isNum(w.freq) || w.freq < 0.25 || w.freq > 30) err(`${p}.wave.freq`, 'is not 0.25–30 waves');
+      if (!isNum(w.rot) || Math.abs(w.rot) > 360) err(`${p}.wave.rot`, 'is not −360–360°');
+      if (!isNum(w.pure) || w.pure < 0 || w.pure > 1) err(`${p}.wave.pure`, 'is not 0–1');
+      if (!isNum(w.seed) || Math.abs(w.seed) > 1e6) err(`${p}.wave.seed`, 'is not a number');
     }
   });
   if ((doc.ribbons || []).length > LIMITS.ribbons) err('ribbons', `more than ${LIMITS.ribbons}`);

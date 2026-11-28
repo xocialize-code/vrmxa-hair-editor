@@ -293,6 +293,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <Slider id="tube-rot" :name="`Rotation, ${places[place].label.toLowerCase()}`" :value="tube.rot[place]" :min="-180" :max="180" :step="1" centred :display="deg(tube.rot[place])" :reset-to="0" @update:value="(v) => setTube('rot', place, v)" @release="ed.commitProps('Profile rotation')" />
             <div class="setting mt-2" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Narrow the tip to a point</span><Toggle id="tube-collapse" :model-value="tube.collapse" label="Narrow the tip" @update:model-value="(v) => ed.setProps('tube', tube.id, { collapse: v }, v ? 'Tip to a point' : 'Open tip')" /></div>
             <Slider v-if="tube.collapse" id="tube-tip" name="Tip length" :value="tube.tipLen" :min="0.02" :max="0.8" :step="0.01" :display="pct(tube.tipLen)" :reset-to="0.25" @update:value="(v) => ed.setProps('tube', tube.id, { tipLen: v })" @release="ed.commitProps('Tip length')" />
+            <div class="caption" style="margin-top: 16px">Curls</div>
+            <template v-if="tube.curl">
+              <Slider id="curl-radius" class="mt-2" name="Coil radius" :value="tube.curl.r[0]" :min="0.001" :max="0.06" :step="0.0005" :display="mm(tube.curl.r[0])" @update:value="(v) => ed.setCurl(tube.id, { radius: v })" @release="ed.commitProps('Coil radius')" />
+              <Slider id="curl-turns" name="Turns" :value="Math.abs(tube.curl.d.reduce((s, v) => s + v, 0))" :min="0.5" :max="24" :step="0.5" :display="`${Math.abs(tube.curl.d.reduce((s, v) => s + v, 0))}`" :reset-to="6" @update:value="(v) => ed.setCurl(tube.id, { turns: v })" @release="ed.commitProps('Curl turns')" />
+              <Slider id="curl-phase" name="Start angle" :value="tube.curl.phase" :min="-180" :max="180" :step="5" centred :reset-to="0" :display="deg(tube.curl.phase)" @update:value="(v) => ed.setCurl(tube.id, { phase: v })" @release="ed.commitProps('Curl start')" />
+              <div class="setting mt-2" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Wind the other way</span><Toggle id="curl-way" :model-value="tube.curl.d[0] < 0" label="Wind the other way" @update:model-value="(v) => { ed.setCurl(tube.id, { way: v ? -1 : 1 }); ed.commitProps('Curl direction'); }" /></div>
+              <div class="setting" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Profile turns with the coil</span><Toggle id="curl-follow" :model-value="tube.curl.follow" label="Profile turns with the coil" @update:model-value="(v) => { ed.setCurl(tube.id, { follow: v }); ed.commitProps('Curl follow'); }" /></div>
+              <Btn id="curl-remove" class="mt-2" variant="ghost" icon="trash-2" block @click="ed.removeCurl(tube.id)">Remove curls</Btn>
+            </template>
+            <Btn v-else id="curl-add" class="mt-2" variant="ghost" icon="rotate-cw" block @click="ed.addCurlTo(tube.id)">Add curls</Btn>
+            <div class="caption" style="margin-top: 16px">Waves</div>
+            <template v-if="tube.wave">
+              <Slider id="wave-amp" class="mt-2" name="Depth" :value="tube.wave.amp" :min="0" :max="0.06" :step="0.0005" :display="mm(tube.wave.amp)" @update:value="(v) => ed.setWave(tube.id, { amp: v })" @release="ed.commitProps('Wave depth')" />
+              <Slider id="wave-freq" name="Waves" :value="tube.wave.freq" :min="0.5" :max="12" :step="0.5" :reset-to="3" :display="`${tube.wave.freq}`" @update:value="(v) => ed.setWave(tube.id, { freq: v })" @release="ed.commitProps('Waves')" />
+              <Slider id="wave-rot" name="Plane" :value="tube.wave.rot" :min="-180" :max="180" :step="5" centred :reset-to="0" :display="deg(tube.wave.rot)" @update:value="(v) => ed.setWave(tube.id, { rot: v })" @release="ed.commitProps('Wave plane')" />
+              <Slider id="wave-pure" name="Regular" :value="tube.wave.pure" :reset-to="1" :display="pct(tube.wave.pure)" title="100 %: one clean S-curve; lower: an irregular mix of waves" @update:value="(v) => ed.setWave(tube.id, { pure: v })" @release="ed.commitProps('Wave regularity')" />
+              <Btn id="wave-remove" class="mt-2" variant="ghost" icon="trash-2" block @click="ed.removeWave(tube.id)">Remove waves</Btn>
+            </template>
+            <Btn v-else id="wave-add" class="mt-2" variant="ghost" icon="wind" block @click="ed.addWaveTo(tube.id)">Add waves</Btn>
             <div class="caption" style="margin-top: 16px">Twist</div>
             <template v-if="tube.twist">
               <Slider id="twist-deg" class="mt-2" name="Angle at full weight" :value="tube.twist.deg" :min="0" :max="720" :step="5" :display="deg(tube.twist.deg)" :reset-to="180" @update:value="(v) => ed.setProps('tube', tube.id, { twist: { ...tube.twist, deg: v } })" @release="ed.commitProps('Twist angle')" />
