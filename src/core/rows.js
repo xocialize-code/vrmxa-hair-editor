@@ -83,7 +83,7 @@ export function spineRows(sp, { step, dev, loopOrient }, guides = []) {
 
   // the fixed loops: the root, the guide loops (one too close to the one before it is dropped), the tip
   // (a loop taken over from a welded trunk is kept whatever its spacing: the other lock has those vertices)
-  const fixed = [{ f: 0 }, ...guides.map((g) => ({ f: g.f, plane: g.plane, fixed: g.fixed, guide: true, trunk: g.trunk }))].sort((a, b) => a.f - b.f);
+  const fixed = [{ f: 0 }, ...guides.map((g) => ({ f: g.f, plane: g.plane, fixed: g.fixed, guide: true, trunk: g.trunk, meta: g.meta }))].sort((a, b) => a.f - b.f);
   const minGap = 0.35 * h, kept = [fixed[0]];
   for (let r = 1; r < fixed.length; r++) { const gap = arcAt(fixed[r].f) - arcAt(kept[kept.length - 1].f); if (gap >= minGap || (fixed[r].trunk && gap > 0.02 * h)) kept.push(fixed[r]); }
   while (kept.length > 1 && ((tot - arcAt(kept[kept.length - 1].f) < minGap && !kept[kept.length - 1].trunk) || tot - arcAt(kept[kept.length - 1].f) < 0.02 * h)) kept.pop();
@@ -184,14 +184,16 @@ export function lockRows(ids, lines, settings = CONV_DEFAULTS, guides = []) {
       const u = sub(pts[pts.length - 1], pts[0]);
       if (lengthSq(u) > 1e-12) { const uu = normalize(u); const m = sub(n, scale(uu, dot(n, uu))); if (lengthSq(m) > 1e-8) n = normalize(m); }
     }
-    gRows.push({ f, plane: { p: c, n }, fixed, dens: g.density, rad: g.radius * s.step, blend: g.blend, trunk: !!g.trunk });
+    gRows.push({ f, plane: { p: c, n }, fixed, dens: g.density, rad: g.radius * s.step, blend: g.blend, trunk: !!g.trunk, meta: g.meta });
   }
   const rows = spineRows(sp, s, gRows);
   const byCurve = new Map();
   ids.forEach((id, ci) => { const fs = curveRowF(Ps[ci], rows, ci); byCurve.set(id, fs.map((f) => atF(Ps[ci], f))); });
   const R = rows.length;
   const cent = Array.from({ length: R }, (_, k) => scale(ids.reduce((acc, id) => add(acc, byCurve.get(id)[k]), [0, 0, 0]), 1 / ids.length));
-  return { rows: byCurve, cent, spine: sp, count: R, length: polylineLength(sp), guideRows: rows.map((r, k) => (r.guide ? k : -1)).filter((k) => k >= 0) };
+  return { rows: byCurve, cent, spine: sp, count: R, length: polylineLength(sp), guideRows: rows.map((r, k) => (r.guide ? k : -1)).filter((k) => k >= 0),
+    // what each loop was taken from, when a guide row said (a welded trunk: { host, hostRow }), else null
+    rowMeta: rows.map((r) => r.meta || null) };
 }
 
 export { atF };

@@ -29,3 +29,13 @@ if (!have || have.size !== src.size || have.mtimeMs < src.mtimeMs) {
   fs.copyFileSync(from, to);
   console.log(`[spec] copied ${(src.size / 1e6).toFixed(1)} MB`);
 }
+
+// Two of vrmxa-core's starter clips (Apache-2.0, its assets/motions/kimodo/NOTICE.md), for Try on: the hair worn
+// while Spec moves, so the springs show. From the installed package; also git-ignored here.
+const clips = path.join(root, 'node_modules/@xocialize/vrmxa-core/assets/motions/kimodo');
+for (const name of ['idle', 'dance']) {
+  const src = path.join(clips, `${name}.vrma`), dst = path.join(root, 'public/models/clips', `${name}.vrma`);
+  if (!fs.existsSync(src)) { console.warn(`[spec] no ${name}.vrma in vrmxa-core: Try on stands still`); continue; }
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  if (!fs.existsSync(dst) || fs.statSync(dst).size !== fs.statSync(src).size) fs.copyFileSync(src, dst);
+}

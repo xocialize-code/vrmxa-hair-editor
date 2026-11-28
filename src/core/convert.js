@@ -61,7 +61,7 @@ function trunkRows(doc, ids, done, samples) {
         // on the shared run: the loop's point lies on this curve too (the shared spans are the very same curve)
         if (nearestDist(samples.get(id), q) < 5e-4) points.set(id, q);
       }
-      if (points.size) out.push({ points, trunk: true, density: 1, radius: 0, blend: 1 });
+      if (points.size) out.push({ points, trunk: true, density: 1, radius: 0, blend: 1, meta: { host: done.indexOf(D), hostRow: k } });
     }
   }
   return out;
@@ -103,7 +103,10 @@ export function shareAt(P, p) {
   return total > 0 ? best / total : 0;
 }
 
-/** The locks of a document with their row tables and walls: [{ group, curves, walls, table }]. */
+/**
+ * The locks of a document with their row tables and walls: [{ group, curves, walls, table }], longest first.
+ * `table.rowMeta[r]` is { host, hostRow } for a loop taken over from lock number `host` of this list (a welded trunk).
+ */
 export function lockTables(doc, { samples = sampleCurves(doc) } = {}) {
   const out = [];
   // longest locks first: a lock welded to one built before it takes over that lock's loops on their common trunk
@@ -203,9 +206,10 @@ function taperLock(lock, parts) {
 
 /**
  * Weld vertices closer than `eps` (a spatial hash), then clean the faces: a quad with two corners on one vertex becomes
- * a triangle, a face with fewer than three corners left goes. → { pos, faces }
+ * a triangle, a face with fewer than three corners left goes. → { pos, faces, map }
+ * `attrs` (optional, one per vertex) are carried along: a welded vertex gets merge([its vertices' attrs]).
  */
-export function weld(pos, faces, eps) {
+export function weld(pos, faces, eps, attrs = null, merge = (list) => list[0]) {
   const cell = eps > 0 ? eps : 1e-9, grid = new Map(), map = new Array(pos.length), out = [];
   const key = (x, y, z) => `${x},${y},${z}`;
   for (let i = 0; i < pos.length; i++) {
@@ -226,6 +230,12 @@ export function weld(pos, faces, eps) {
     }
     map[i] = found;
   }
+  let outAttrs = null;
+  if (attrs) {
+    const lists = out.map(() => []);
+    for (let i = 0; i < pos.length; i++) lists[map[i]].push(attrs[i]);
+    outAttrs = lists.map((l) => (l.length === 1 ? l[0] : merge(l)));
+  }
   const clean = [];
   for (const f of faces) {
     const g = [];
@@ -233,34 +243,42 @@ export function weld(pos, faces, eps) {
     if (g.length > 1 && g[0] === g[g.length - 1]) g.pop();
     if (new Set(g).size === g.length && g.length >= 3) clean.push(g);
   }
-  return { pos: out, faces: clean };
+  return { pos: out, faces: clean, map, attrs: outAttrs };
 }
 
 /**
  * Convert a document: one mesh per group that has walls.
- * → [{ group, pos, faces, quads, tris, locks, step }]
+ * → [{ group, pos, faces, quads, tris, locks, step, attrs? }]
+ * `attr` (optional): per-vertex data carried through the same welds, for the rig (rig.js):
+ *   { lock(lock, index, parts) → one per vertex of the parts in order, crown(crown, mesh) → one per vertex,
+ *     mirror(a) → the attr of a vertex's mirror image, merge([a, …]) → the attr of a welded vertex }
  */
-export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc) } = {}) {
+export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc), attr = null } = {}) {
   const byGroup = new Map();
-  for (const lock of lockTables(doc, { samples })) {
+  const groupOf = (id, step) => {
+    if (!byGroup.has(id)) byGroup.set(id, { group: id, pos: [], faces: [], locks: 0, step, ...(attr ? { attrs: [] } : {}) });
+    return byGroup.get(id);
+  };
+  const tables = lockTables(doc, { samples });
+  tables.forEach((lock, li) => {
     const parts = lockWalls(lock, head);
     const pos = [], faces = [];
     for (const p of parts) { const o = pos.length; pos.push(...p.pos); faces.push(...p.faces.map((f) => f.map((i) => i + o))); }
-    const welded = weld(pos, faces, lock.conv.step * 0.04);
-    if (!byGroup.has(lock.group)) byGroup.set(lock.group, { group: lock.group, pos: [], faces: [], locks: 0, step: lock.conv.step });
-    const g = byGroup.get(lock.group), o = g.pos.length;
+    const welded = weld(pos, faces, lock.conv.step * 0.04, attr ? attr.lock(lock, li, parts) : null, attr?.merge);
+    const g = groupOf(lock.group, lock.conv.step), o = g.pos.length;
     g.pos.push(...welded.pos);
     g.faces.push(...welded.faces.map((f) => f.map((i) => i + o)));
+    if (attr) g.attrs.push(...welded.attrs);
     g.locks++;
-  }
+  });
   // crowns: their own topology, added to their group's mesh (not welded to the locks, which meet them loop to loop)
   for (const k of doc.crowns || []) {
     const conv = convOf(getGroup(doc, k.group));
     const m = crownMesh(doc, k, samples, { step: conv.step, perSpan: SAMPLES_PER_SPAN });
     if (!m) continue;
-    if (!byGroup.has(k.group)) byGroup.set(k.group, { group: k.group, pos: [], faces: [], locks: 0, step: conv.step });
-    const g = byGroup.get(k.group), o = g.pos.length;
+    const g = groupOf(k.group, conv.step), o = g.pos.length;
     g.pos.push(...m.pos);
+    if (attr) g.attrs.push(...attr.crown(k, m));
     g.faces.push(...m.faces.map((f) => f.map((i) => i + o)));
     g.crowns = (g.crowns || 0) + 1;
   }
@@ -270,8 +288,9 @@ export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(
     const n = g.pos.length;
     const pos = [...g.pos, ...g.pos.map((p) => [-p[0], p[1], p[2]])];
     const faces = [...g.faces, ...g.faces.map((f) => f.map((i) => i + n).reverse())];
-    const w = weld(pos, faces, g.step * 0.04);
+    const w = weld(pos, faces, g.step * 0.04, attr ? [...g.attrs, ...g.attrs.map(attr.mirror)] : null, attr?.merge);
     g.pos = w.pos; g.faces = w.faces; g.locks *= 2; g.mirrored = true;
+    if (attr) g.attrs = w.attrs;
   }
   return [...byGroup.values()].map((g) => ({ ...g, quads: g.faces.filter((f) => f.length === 4).length, tris: g.faces.filter((f) => f.length === 3).length }));
 }

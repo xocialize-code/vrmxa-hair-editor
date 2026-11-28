@@ -15,6 +15,10 @@ import Slider from '@/components/Slider.vue';
 import Toggle from '@/components/Toggle.vue';
 import ColourRow from '@/components/ColourRow.vue';
 import Viewport from './viewport/Viewport.vue';
+import TryOn from './viewport/TryOn.vue';
+import { hairGlb, hairItem, documentFromItem, LICENCES } from './core/export.js';
+import { serializeDocument } from './core/document.js';
+import { mergeWorn } from '@vrmxa-core/closet/avatar.js';
 import { createEditor } from './editor.js';
 import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS } from './core/document.js';
 import { APP_NAME, CREDIT_TEXT, CREDIT_URL } from './credit.js';
@@ -31,6 +35,47 @@ const converted = ref(null);
 const about = ref(false);
 const view = ref(null);
 const fileInput = ref(null);
+// ---- export and try on (phase 5) ----
+const AUTHOR_KEY = 'vrmxa-hair-editor:author';
+const exporting = ref(false), busy = ref(false), exportError = ref('');
+const exportForm = reactive({ name: 'Hair', author: (typeof localStorage !== 'undefined' && localStorage.getItem(AUTHOR_KEY)) || '', licence: LICENCES[0].url });
+const tryOnBytes = ref(null), tryOnInfo = ref(null), tryOnView = ref(null);
+let specCache = null;
+async function specBytes() {
+  if (specCache) return specCache;
+  const res = await fetch('models/spec.vrm');
+  if (!res.ok) throw new Error('Spec is missing: run npm run spec');
+  specCache = new Uint8Array(await res.arrayBuffer());
+  return specCache;
+}
+function download(bytes, name, type) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes], { type })), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const fileName = (s) => (s.trim() || 'hair').replace(/[^\w.-]+/g, '-').toLowerCase();
+async function doExport() {
+  exportError.value = '';
+  if (!exportForm.author.trim()) { exportError.value = 'Who made this hair? An item names its authors.'; return; }
+  busy.value = true;
+  try {
+    if (ed.ui.drawing) ed.finishDrawing();
+    const { bytes } = await hairItem(ed.document, { body: await specBytes(), name: exportForm.name.trim() || 'Hair', meta: { authors: [exportForm.author.trim()], licenseUrl: exportForm.licence } });
+    try { localStorage.setItem(AUTHOR_KEY, exportForm.author.trim()); } catch { /* private mode */ }
+    download(bytes, `${fileName(exportForm.name)}.vrmxw`, 'application/zip');
+    exporting.value = false;
+  } catch (e) { exportError.value = String(e?.message || e); } finally { busy.value = false; }
+}
+async function openTryOn() {
+  busy.value = true;
+  try {
+    if (ed.ui.drawing) ed.finishDrawing();
+    const spec = await specBytes();
+    const { glb } = hairGlb(ed.document, { body: spec });
+    tryOnInfo.value = null;
+    tryOnBytes.value = mergeWorn(spec, { hair: { model: glb, humanBones: { head: 0 } } });
+  } catch (e) { ed.ui.message = String(e?.message || e); } finally { busy.value = false; }
+}
 const info = reactive({ backend: null, lines: null, title: null, version: null, failed: '' });
 const accent = ref('#2f6fed');
 
@@ -99,7 +144,11 @@ function save() {
 async function onFile(e) {
   const f = e.target.files?.[0];
   e.target.value = '';
-  if (f) ed.open(await f.text());
+  if (!f) return;
+  if (/\.vrmxw$/i.test(f.name)) {
+    const r = await documentFromItem(new Uint8Array(await f.arrayBuffer()));
+    if (r.ok) ed.open(serializeDocument(r.document)); else ed.ui.message = r.message;
+  } else ed.open(await f.text());
 }
 
 // ---- keys ----
@@ -128,7 +177,11 @@ onMounted(() => {
   window.addEventListener('keydown', onKey);
   try { accent.value = getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim() || accent.value; } catch { /* happy-dom */ }
   // for the preview and the tests: the editor and its viewport, from the page
-  window.__hairEditor = { info, editor: ed, tool, view: () => view.value };
+  window.__hairEditor = {
+    info, editor: ed, tool, view: () => view.value,
+    tryOn: openTryOn, tryOnInfo: () => ({ ...tryOnInfo.value }), tryOnStage: () => tryOnView.value?.stage,
+    item: async (meta = { authors: ['preview'], licenseUrl: LICENCES[0].url }) => hairItem(ed.document, { body: await specBytes(), meta }),
+  };
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 </script>
@@ -144,7 +197,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <Btn id="new" variant="ghost" icon-only icon="file" title="New document" @click="ed.clearAll()" />
         <Btn id="open" variant="ghost" icon-only icon="folder-open" title="Open…" @click="fileInput.click()" />
         <Btn id="save" variant="ghost" icon-only icon="save" title="Save (⌘S)" @click="save" />
-        <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onFile" />
+        <input ref="fileInput" type="file" accept=".json,application/json,.vrmxw" hidden @change="onFile" />
+        <Btn id="try-on" variant="ghost" icon="shirt" :disabled="busy" title="Try the hair on: worn by Spec, springs moving" @click="openTryOn">Try on</Btn>
+        <Btn id="export" variant="ghost" icon="download" :disabled="busy" title="Export the hair item (.vrmxw)" @click="exporting = true">Export</Btn>
         <Btn id="look" variant="ghost" icon-only :icon="look.dark ? 'sun' : 'moon'" :title="look.dark ? 'Light look' : 'Dark look'" @click="toggleLook" />
         <Btn id="about" variant="ghost" icon="info" @click="about = true">About</Btn>
       </div>
@@ -238,9 +293,34 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     <Dialog v-if="about" :title="APP_NAME" icon="info">
       <template #body>
         <p id="about-credit"><a :href="CREDIT_URL" target="_blank" rel="noopener">{{ CREDIT_TEXT }}</a>.</p>
-        <p class="caption mt-2">Used and adapted with the author's written permission (2026-11-27), for VRMXA Avatar Studio. Built on the VRMXG engine. Head: Spec, the VRMXA base model.</p>
+        <p class="caption mt-2">Adapted from Stylized HairMesh Creator V1 with the author's written permission, and released under the Apache License 2.0 with her agreement. Rigging by hair-locks. Built on the VRMXG engine. Head: Spec, the VRMXA base model (VRM Public License 1.0).</p>
       </template>
       <template #actions><Btn id="about-close" @click="about = false">Close</Btn></template>
+    </Dialog>
+    <Dialog v-if="exporting" title="Export the hair item" icon="download">
+      <template #body>
+        <p class="caption">A VRMXW hair item: the hair rigged with spring bones, placed for Spec, with this document inside so it opens here again.</p>
+        <label class="caption mt-2" for="export-name">Name</label>
+        <input id="export-name" v-model="exportForm.name" class="field" />
+        <label class="caption mt-2" for="export-author">Made by</label>
+        <input id="export-author" v-model="exportForm.author" class="field" placeholder="Your name or handle" />
+        <label class="caption mt-2" for="export-licence">Licence</label>
+        <select id="export-licence" v-model="exportForm.licence" class="field">
+          <option v-for="l in LICENCES" :key="l.url" :value="l.url">{{ l.name }}</option>
+        </select>
+        <Note v-if="exportError" class="mt-2" kind="warn">{{ exportError }}</Note>
+      </template>
+      <template #actions>
+        <Btn id="export-cancel" variant="ghost" @click="exporting = false">Cancel</Btn>
+        <Btn id="export-go" icon="download" :disabled="busy" @click="doExport">Export</Btn>
+      </template>
+    </Dialog>
+    <Dialog v-if="tryOnBytes" title="Try on" icon="shirt" wide>
+      <template #body>
+        <TryOn ref="tryOnView" :bytes="tryOnBytes" :renderer="renderer" @ready="(r) => (tryOnInfo = r)" />
+        <p v-if="tryOnInfo" id="tryon-info" class="caption mt-2">{{ tryOnInfo.springJoints ?? '—' }} spring joints on Spec, drawn with {{ tryOnInfo.backend }}.</p>
+      </template>
+      <template #actions><Btn id="tryon-close" @click="tryOnBytes = null">Close</Btn></template>
     </Dialog>
   </div>
 </template>
