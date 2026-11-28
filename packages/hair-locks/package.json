@@ -10,7 +10,7 @@
     "./three": "./src/three-adapter.js"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/**/*.test.js\"",
     "demo": "node demo/serve.mjs",
     "fixtures": "node fixtures/make-fixtures.mjs",
     "export": "node tools/export-glb.mjs"
