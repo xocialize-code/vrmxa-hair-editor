@@ -4,9 +4,12 @@
 import { sampleCurves, buildWalls, SPEC_HEAD } from '../core/wall.js';
 import { convertDocument, pointAt, convOf } from '../core/convert.js';
 import { crownMesh } from '../core/crown.js';
+import { tubeMesh, MASK_N } from '../core/tube.js';
 import { SAMPLES_PER_SPAN } from '../core/wall.js';
 
 const CURVE = '#e8e8e8', CURVE_SEL = null, ANCHOR = '#ffffff', GHOST = '#ffaa33', GUIDE = '#5fe39a';
+// twist weights shown along a curve (V1's colours): clockwise green, anticlockwise pink
+const TWIST_CW = '#5fe39a', TWIST_CCW = '#ff6fb1';
 const mirrorPts = (pts) => pts.map((p) => [-p[0], p[1], p[2]]);
 
 export function createHairView(overlay, { accent = '#2f6fed', head = SPEC_HEAD } = {}) {
@@ -75,6 +78,26 @@ export function createHairView(overlay, { accent = '#2f6fed', head = SPEC_HEAD }
         const edges = new Map();
         for (const f of m.faces) f.forEach((a, i) => { const b = f[(i + 1) % f.length]; const key = a < b ? `${a}_${b}` : `${b}_${a}`; if (!edges.has(key)) edges.set(key, [m.pos[a], m.pos[b]]); });
         parts.push(overlay.segments([...edges.values()], { color: '#ffffff', opacity: 0.2 }));
+      }
+      // profile locks: their surface, live, with its rings; twist weights as dots along the curve
+      for (const u of doc.tubes || []) {
+        const g = doc.groups.find((x) => x.id === u.group);
+        const line = samples.get(u.curve);
+        const m = tubeMesh(u, line, { conv: convOf(g), center: head.center });
+        if (!m) continue;
+        const on = selCurves.has(u.curve);
+        const tm = overlay.mesh(m.pos, m.faces, { color: color.get(u.group) || '#6b4a3a', opacity: wallOpacity, emissive: on ? sel.accent : 0x000000 });
+        parts.push(tm);
+        if (g?.sym) parts.push(overlay.mesh(mirrorPts(m.pos), m.faces.map((f) => f.slice().reverse()), { color: color.get(u.group) || '#6b4a3a', opacity: 0.45 }));
+        const grid = [];
+        for (let k = 0; k < m.rows; k++) for (let j = 0; j < m.cols; j++) grid.push([m.pos[k * m.cols + j], m.pos[k * m.cols + ((j + 1) % m.cols)]]);
+        parts.push(overlay.segments(grid, { color: on ? sel.accent : '#ffffff', opacity: on ? 0.8 : 0.25 }));
+        if (u.twist && line?.length >= 2) {
+          const cw = [], ccw = [];
+          for (let i = 0; i < MASK_N; i += 2) { const w = u.twist.mask[i]; if (Math.abs(w) > 0.04) (w > 0 ? cw : ccw).push(pointAt(line, i / (MASK_N - 1))); }
+          if (cw.length) parts.push(overlay.anchors(cw, { color: TWIST_CW, radius: head.scale * 0.007 }));
+          if (ccw.length) parts.push(overlay.anchors(ccw, { color: TWIST_CCW, radius: head.scale * 0.007 }));
+        }
       }
       // a mirrored group: its walls and curves shown faint on the other side of the head (V1's live mirror)
       const mirrored = new Set(doc.groups.filter((g) => g.sym).map((g) => g.id));

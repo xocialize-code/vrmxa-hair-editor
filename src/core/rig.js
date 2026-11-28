@@ -20,7 +20,7 @@ import { dist } from './vec.js';
 
 const HEAD = 'head';
 // a joint key's mirror image: c3:1 ↔ c3~m:1 (the head is its own)
-const mirrorKey = (k) => (k === HEAD ? HEAD : k.replace(/^(c\d+)(~m)?(:\d+)?$/, (s, c, m, j) => `${c}${m ? '' : '~m'}${j || ''}`));
+const mirrorKey = (k) => (k === HEAD ? HEAD : k.replace(/^([ct]\d+)(~m)?(:\d+)?$/, (s, c, m, j) => `${c}${m ? '' : '~m'}${j || ''}`));
 
 /** '#rrggbb' → the root and tip colours of the GLB writer's ramp (sRGB 0…1): the tip as picked, the root a shade darker. */
 export function colorRamp(hex) {
@@ -57,14 +57,15 @@ export function rigDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc)
   const locks = []; // per lock table index: { along, weightAt(a), jointBefore(a) }
   const sym = (groupId) => !!getGroup(doc, groupId)?.sym;
 
-  const addChain = (lock, li, plan, parent) => {
+  const addChain = (lock, li, plan, parent, kind = 'c') => {
     if (!plan) return null;
     const n = String(li + 1).padStart(2, '0');
-    const c = { key: `c${li}`, name: `HairLock_${n}`, joints: plan.joints, spring: plan.spring, parent, group: lock.group };
+    const label = kind === 't' ? 'HairProfile' : 'HairLock';
+    const c = { key: `${kind}${li}`, name: `${label}_${n}`, joints: plan.joints, spring: plan.spring, parent, group: lock.group };
     chains.push(c);
     if (sym(lock.group)) {
       chains.push({
-        key: `c${li}~m`, name: `HairLock_${n}m`, mirrorOf: c.key, group: lock.group, parent: mirrorKey(parent),
+        key: `${kind}${li}~m`, name: `${label}_${n}m`, mirrorOf: c.key, group: lock.group, parent: mirrorKey(parent),
         joints: plan.joints.map((j) => ({ ...j, position: [-j.position[0], j.position[1], j.position[2]] })),
         spring: { ...plan.spring, gravityDir: [-plan.spring.gravityDir[0], plan.spring.gravityDir[1], plan.spring.gravityDir[2]] },
       });
@@ -139,6 +140,17 @@ export function rigDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc)
     attr: {
       lock: lockAttr,
       crown: (_k, m) => m.pos.map(() => ({ w: [[HEAD, 1]], uv: [0.5, 0] })),
+      // a profile lock: one chain along its ring centres, weighted by ring like a lock by loop
+      tube: (u, ti, m) => {
+        const spine = spineOf(m.cent);
+        let rs = 0, rn = 0;
+        for (let k = 0; k < m.rows - 1; k++) for (let j = 0; j < m.cols; j++) { rs += dist(m.pos[k * m.cols + j], m.cent[k]); rn++; }
+        const plan = planChain(spine, rn ? rs / rn : 0.01, settings);
+        const chain = addChain(u, ti, plan, HEAD, 't');
+        const rowW = spine.along.map((a) => onChain(plan, chain, HEAD, a));
+        const L = spine.length || 1;
+        return m.pos.map((_, v) => { const r = Math.floor(v / m.cols), j = v % m.cols; return { w: rowW[r], uv: [j / m.cols, spine.along[r] / L] }; });
+      },
       mirror: (a) => ({ ...a, w: a.w.map(([k, w]) => [mirrorKey(k), w]) }),
       merge: (list) => ({ w: mergeWeights(list.map((a) => a.w)), uv: list[0].uv }),
     },

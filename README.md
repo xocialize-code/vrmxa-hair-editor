@@ -12,7 +12,7 @@ It will also become the **Locks** way of the Hair Studio in VRMXA Avatar Studio.
 |---|---|
 | Licence | [Apache-2.0](LICENSE), with the credit and terms in [NOTICE](NOTICE), which forks keep |
 | What V1 holds, and what each part becomes | [V1-INVENTORY.md](V1-INVENTORY.md) |
-| State | Phase 5 of 7: curves drawn on Spec's head, walls, guides, mirrored groups, a crown, welded trunks and Scissors; conversion to one quad mesh per group (Walls / Mesh display); **rigging** (a chain per lock, forks as chains branching from their host, crowns on the head, mirrored chains) and **export** to a VRMXW hair item with its spring bones and this document inside (Export), which Open reads back; **Try on** wears the hair on Spec with a clip playing. Next: modifiers (4), then the standalone finish (6) |
+| State | Phases 1–5 and 4a: curves drawn on Spec's head, walls, guides, mirrored groups, a crown, welded trunks and Scissors; conversion to one quad mesh per group (Walls / Mesh display); **rigging** (a chain per lock, forks as chains branching from their host, crowns on the head, mirrored chains) and **export** to a VRMXW hair item with its spring bones and this document inside (Export), which Open reads back; **Try on** wears the hair on Spec with a clip playing; **profile locks** (a profile swept along one curve: start, middle and end profiles, radius, rotation, a narrowing tip) with **twist** painted along them (T). Next: Lock mode and joining locks (4b), then the standalone finish (6) |
 
 ## Run
 
@@ -34,7 +34,7 @@ npm run build
   `oneCopy` refuses a build with two copies of anything.
 - **Renderer**: `?renderer=webgpu` or `?renderer=webgl` forces one; otherwise WebGPU where there is an adapter.
 - **From the page**: `window.__hairEditor` (`info`, `editor`, `tool`, `view()`) for the preview and checks.
-- **Keys**: V select, D draw, G move, W wall between the selected curves, J weld the selected anchors, U guide, X scissors, C walls or mesh, ⌫ delete, ⌘Z / ⇧⌘Z undo and redo, ⌘S save; Enter, Esc or a double click finishes a curve.
+- **Keys**: V select, D draw, G move, T twist brush, W wall between the selected curves, J weld the selected anchors, U guide, X scissors, C walls or mesh, ⌫ delete, ⌘Z / ⇧⌘Z undo and redo, ⌘S save; Enter, Esc or a double click finishes a curve.
 - **Export**: a `.vrmxw` hair item: the hair rigged by `src/core/rig.js` (chains planned by hair-locks), written by hair-locks' GLB writer placed by Spec's head bone, wrapped by vrmxa-core's item writer with the document in the extension `x-xocialize.hair-editor` (provisional). It asks who made it and under what licence. **Open** reads a `.vrmxw` made here back into the editor. **Try on** shows the item merged onto Spec (vrmxa-core's `mergeWorn`), with vrmxa-core's starter clips (Apache-2.0) copied by `npm run spec`.
 - **Files**: Save writes `hair.vrmxa-hair.json` (format `vrmxa-hair-editor`, version 1, every default written out); Open reads one back through the validator. The page also keeps the document in `localStorage` between visits.
 
@@ -44,7 +44,7 @@ npm run build
 |---|---|
 | `src/App.vue` | The one screen: tools, viewport, display panel, About with the credit |
 | `src/viewport/` | `Viewport.vue` (Spec on the studio's stage, `src/studio/stage/engine.js`), `overlay.js` (lines and anchors on either backend) |
-| `src/core/` | The editor's model and maths, with no DOM and no three objects: `document.js` (format, validator, limits), `curve.js`, `wall.js`, `rows.js` (where loops go), `convert.js` (to quads), `crown.js`, `rig.js` (bones and weights), `export.js` (the hair item), `history.js` |
+| `src/core/` | The editor's model and maths, with no DOM and no three objects: `document.js` (format, validator, limits), `curve.js`, `wall.js`, `rows.js` (where loops go), `convert.js` (to quads), `crown.js`, `tube.js` (profile locks and twist), `rig.js` (bones and weights), `export.js` (the hair item), `history.js` |
 | `src/editor.js` | The editor's state and actions over the document: what the panels and the viewport call |
 | `src/viewport/hairView.js` | What the viewport draws for a document, and picking |
 | `src/credit.js` | The credit line, in one place |

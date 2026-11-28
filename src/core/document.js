@@ -14,6 +14,8 @@
 //                                                       through its hits (t: share of the curve's length from its first
 //                                                       anchor); within `radius` loop steps the loops are `density` times
 //                                                       as many, fading out over the outer `blend` share of the radius
+//     tubes:   [{ id, group, name, curve, profs, r, rot, collapse, tipLen, twist }],   a lock swept along one curve
+//                                                       (a profile modifier, tube.js); twist: { deg, mask } or null
 //     nextId }
 //
 // Anchors are the only stored geometry: curves, walls and meshes are worked out from them. Every default is written
@@ -22,6 +24,7 @@
 // (Stylized HairMesh Creator 1.0.3 by catarackta: NEW_CURVE, makeSurface).
 import { EDITOR_VERSION } from './version.js';
 import { CONV_DEFAULTS } from './rows.js';
+import { TUBE_DEFAULTS, TWIST_DEFAULTS, MASK_N, profilesOf, autoRadius } from './tube.js';
 
 export const FORMAT = 'vrmxa-hair-editor';
 export const VERSION = 1;
@@ -38,6 +41,9 @@ export const LIMITS = Object.freeze({
   walls: 4000,
   guides: 1000,
   crowns: 16,
+  tubes: 2000,
+  profilePoints: 32,
+  radius: 0.5, // metres: a profile lock wider than a metre is not hair
   groups: 64,
   anchorsPerCurve: 400,
   coordinate: 2, // metres from the head bone: anything farther is not hair
@@ -50,7 +56,7 @@ export const LIMITS = Object.freeze({
 
 /** An empty document with one group. */
 export function newDocument({ head = 'spec' } = {}) {
-  const doc = { format: FORMAT, version: VERSION, editorVersion: EDITOR_VERSION, head, anchors: {}, groups: [], curves: [], walls: [], guides: [], crowns: [], nextId: 1 };
+  const doc = { format: FORMAT, version: VERSION, editorVersion: EDITOR_VERSION, head, anchors: {}, groups: [], curves: [], walls: [], guides: [], crowns: [], tubes: [], nextId: 1 };
   addGroup(doc);
   return doc;
 }
@@ -63,6 +69,8 @@ export const getWall = (doc, id) => byId(doc.walls, id);
 export const getGroup = (doc, id) => byId(doc.groups, id);
 export const getGuide = (doc, id) => byId(doc.guides || [], id);
 export const getCrown = (doc, id) => byId(doc.crowns || [], id);
+export const getTube = (doc, id) => byId(doc.tubes || [], id);
+export const tubeOfCurve = (doc, curveId) => (doc.tubes || []).find((t) => t.curve === curveId) || null;
 
 /** The name a new item of a kind gets: one more than the highest "<Kind> N" still there (V1's rule). */
 function nextName(list, kind) {
@@ -256,6 +264,14 @@ export function bakeMirror(doc, groupId) {
   for (const u of (doc.guides || []).filter((x) => x.hits.every((h) => cmap.has(h.curve)))) {
     doc.guides.push({ ...u, id: newId(doc, 'u'), name: `${u.name} mirror`, hits: u.hits.map((h) => ({ curve: cmap.get(h.curve), t: h.t })) });
   }
+  // profile locks: the profile turned over (x → −x, so its order reverses), rotation and twist the other way
+  for (const u of (doc.tubes || []).filter((x) => x.group === g.id && cmap.has(x.curve))) {
+    doc.tubes.push({
+      ...structuredClone(u), id: newId(doc, 't'), group: m.id, name: `${u.name} mirror`, curve: cmap.get(u.curve),
+      profs: u.profs.map((P) => P.map(([x, y]) => [-x, y]).reverse()), rot: u.rot.map((d) => -d),
+      twist: u.twist ? { ...u.twist, deg: -u.twist.deg, mask: [...u.twist.mask] } : null,
+    });
+  }
   g.sym = false;
   return m;
 }
@@ -276,6 +292,31 @@ export function addWall(doc, a, b, settings = {}) {
   return w;
 }
 
+/**
+ * A profile lock on one curve (V1's profile modifier): a preset profile at all three places, a radius from the walls
+ * already drawn (autoRadius), V1's tip. A curve has at most one; one with walls has none. → the tube or null
+ */
+export function addTube(doc, curveId, { profile = 'Quad', radius = null, samples = null } = {}) {
+  const c = getCurve(doc, curveId);
+  if (!c || tubeOfCurve(doc, curveId) || doc.walls.some((w) => w.a === curveId || w.b === curveId)) return null;
+  const line = samples?.get(curveId) || c.anchors.map((a) => doc.anchors[a]);
+  const r = radius ?? autoRadius(doc, line, samples || new Map());
+  const tube = {
+    id: newId(doc, 't'), group: c.group, name: nextName(doc.tubes || [], 'Profile'), curve: c.id,
+    profs: profilesOf(profile), r: [r, r, r], rot: [...TUBE_DEFAULTS.rot], collapse: TUBE_DEFAULTS.collapse, tipLen: TUBE_DEFAULTS.tipLen, twist: null,
+  };
+  (doc.tubes ||= []).push(tube);
+  return tube;
+}
+
+/** A tube's twist, started empty (no weight anywhere yet: the brush paints it). */
+export function addTwist(doc, tubeId) {
+  const t = getTube(doc, tubeId);
+  if (!t) return null;
+  t.twist ||= { deg: TWIST_DEFAULTS.deg, mask: new Array(MASK_N).fill(0) };
+  return t.twist;
+}
+
 /** Remove curves (with their walls), walls and anchors by id; anchors no curve uses any more go too. Curves left with
  *  fewer than two anchors are removed. → the ids removed. */
 export function removeItems(doc, ids) {
@@ -286,6 +327,10 @@ export function removeItems(doc, ids) {
   doc.walls = doc.walls.filter((w) => { if (want.has(w.id) || dead.has(w.a) || dead.has(w.b)) { gone.push(w.id); return false; } return true; });
   doc.crowns = (doc.crowns || []).filter((k) => {
     if (want.has(k.id) || dead.has(k.part) || dead.has(k.low)) { gone.push(k.id); return false; }
+    return true;
+  });
+  doc.tubes = (doc.tubes || []).filter((u) => {
+    if (want.has(u.id) || dead.has(u.curve)) { gone.push(u.id); return false; }
     return true;
   });
   doc.guides = (doc.guides || []).filter((g) => {
@@ -325,6 +370,7 @@ export function fillDefaults(doc) {
   out.groups = out.groups.map((g) => ({ sym: false, ...g, conv: { ...CONV_DEFAULTS, ...(g.conv || {}) } }));
   out.guides = (out.guides || []).map((u) => ({ ...GUIDE_DEFAULTS, ...u }));
   out.crowns = out.crowns || [];
+  out.tubes = (out.tubes || []).map((u) => ({ ...TUBE_DEFAULTS, twist: null, ...u, rot: u.rot || [...TUBE_DEFAULTS.rot] }));
   return out;
 }
 
@@ -343,6 +389,7 @@ export function validateDocument(doc) {
   for (const k of ['groups', 'curves', 'walls']) if (!Array.isArray(doc[k])) err(k, 'is not a list');
   if (doc.guides !== undefined && !Array.isArray(doc.guides)) err('guides', 'is not a list');
   if (doc.crowns !== undefined && !Array.isArray(doc.crowns)) err('crowns', 'is not a list');
+  if (doc.tubes !== undefined && !Array.isArray(doc.tubes)) err('tubes', 'is not a list');
   if (errors.length) return { ok: false, errors };
 
   const anchorIds = Object.keys(doc.anchors);
@@ -409,6 +456,29 @@ export function validateDocument(doc) {
     if (!isName(k.name)) err(`${p}.name`, 'bad name');
     if (!groups.has(k.group)) err(`${p}.group`, 'no such group');
     if (!curves.has(k.part) || !curves.has(k.low) || k.part === k.low) err(p, 'needs its parting line and lower connector');
+  });
+  if ((doc.tubes || []).length > LIMITS.tubes) err('tubes', `more than ${LIMITS.tubes}`);
+  const tubed = new Set();
+  (doc.tubes || []).forEach((u, i) => {
+    const p = `tubes[${i}]`;
+    if (!u || !isId(u.id)) return err(p, 'bad id');
+    once(u.id, p);
+    if (!isName(u.name)) err(`${p}.name`, 'bad name');
+    if (!groups.has(u.group)) err(`${p}.group`, 'no such group');
+    if (!curves.has(u.curve)) err(`${p}.curve`, 'no such curve');
+    else if (tubed.has(u.curve)) err(`${p}.curve`, 'already has a profile'); else tubed.add(u.curve);
+    const pt = (q) => Array.isArray(q) && q.length === 2 && q.every((v) => isNum(v) && Math.abs(v) <= 4);
+    if (!Array.isArray(u.profs) || u.profs.length !== 3 || !u.profs.every((P) => Array.isArray(P) && P.length >= 3 && P.length <= LIMITS.profilePoints && P.length === u.profs[0].length && P.every(pt))) err(`${p}.profs`, `is not three profiles of the same 3–${LIMITS.profilePoints} points`);
+    const three = (v, lo, hi) => Array.isArray(v) && v.length === 3 && v.every((x) => isNum(x) && x >= lo && x <= hi);
+    if (!three(u.r, 0, LIMITS.radius)) err(`${p}.r`, `is not three radii 0–${LIMITS.radius} m`);
+    if (u.rot !== undefined && !three(u.rot, -720, 720)) err(`${p}.rot`, 'is not three angles −720–720°');
+    if (u.collapse !== undefined && typeof u.collapse !== 'boolean') err(`${p}.collapse`, 'is not true or false');
+    if (u.tipLen !== undefined && (!isNum(u.tipLen) || u.tipLen < 0.01 || u.tipLen > 1)) err(`${p}.tipLen`, 'is not 0.01–1');
+    if (u.twist != null) {
+      const tw = u.twist;
+      if (!isNum(tw.deg) || Math.abs(tw.deg) > 1440) err(`${p}.twist.deg`, 'is not −1440–1440°');
+      if (!Array.isArray(tw.mask) || tw.mask.length !== MASK_N || !tw.mask.every((v) => isNum(v) && v >= -1 && v <= 1)) err(`${p}.twist.mask`, `is not ${MASK_N} weights −1–1`);
+    }
   });
   (doc.guides || []).forEach((u, i) => {
     const p = `guides[${i}]`;

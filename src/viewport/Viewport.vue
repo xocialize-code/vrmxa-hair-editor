@@ -17,10 +17,12 @@ import { createHairView, pickNearest, strokeAnchors } from './hairView.js';
 import { headFrame } from '../core/wall.js';
 import { placeCrown, CROWN_TEMPLATE } from '../core/crown.js';
 import { resample } from '../core/curve.js';
+import { pointAt } from '../core/convert.js';
 
 const props = defineProps({
   editor: { type: Object, required: true },
-  tool: { type: String, default: 'select' }, // 'select' | 'draw' | 'move' | 'guide' | 'scissors'
+  tool: { type: String, default: 'select' }, // 'select' | 'draw' | 'move' | 'guide' | 'scissors' | 'twist'
+  brush: { type: Object, default: () => ({ strength: 0.5, radius: 60, amount: 0.35 }) }, // the twist brush
   showWalls: { type: Boolean, default: true },
   mode: { type: String, default: 'walls' }, // 'walls' | 'mesh'
   accent: { type: String, default: '#2f6fed' },
@@ -51,8 +53,22 @@ const onHead = (e, plane = null) => stage.value.pointOnHead(e.clientX, e.clientY
 function render() {
   if (!view) return;
   view.render(ed.document, ed.sel, { drawing: ed.ui.drawing, showWalls: props.showWalls, mode: props.mode });
-  emit('converted', props.mode === 'mesh' ? view.meshes.map((g) => ({ group: g.group, quads: g.quads, tris: g.tris, vertices: g.pos.length, locks: g.locks })) : null);
+  emit('converted', props.mode === 'mesh' ? view.meshes.map((g) => ({ group: g.group, quads: g.quads, tris: g.tris, vertices: g.pos.length, locks: g.locks, tubes: g.tubes || 0 })) : null);
   if (props.tool === 'move') placeGizmo();
+}
+
+// one dab of the twist brush (V1's paintMask): the mask's samples along the curve, on the screen, within the brush
+// radius, weighted by a smooth falloff. Ctrl/⌘ paints anticlockwise, Alt erases, Shift smooths.
+function dabTwist(e, pr) {
+  const u = (ed.document.tubes || []).find((x) => x.id === pr.tube);
+  const line = u && view.samples.get(u.curve);
+  if (!line) return;
+  const { strength, radius, amount } = props.brush;
+  const n = 96;
+  const near = Array.from({ length: n }, (_, i) => { const s = toScreen(pointAt(line, i / (n - 1))); const d = Math.hypot(s[0] - e.clientX, s[1] - e.clientY) / radius; return d < 1 ? (1 - d * d) ** 2 : 0; });
+  if (!near.some((w) => w > 0)) return;
+  const sign = e.metaKey || e.ctrlKey ? -1 : 1;
+  ed.paintTwist(pr.tube, (i) => near[i], { target: e.altKey ? 0 : sign * strength, amount, smooth: e.shiftKey });
 }
 
 // ---- pointer ----
@@ -74,6 +90,13 @@ function onDownCapture(e) {
     if (!w) return;
     stage.value.setOrbit(false);
     press = { x: e.clientX, y: e.clientY, kind: 'scissors', wall: w.wall, stroke: [w.p] };
+  } else if (props.tool === 'twist') {
+    // the twist brush paints along the selected curve's profile lock
+    const tube = (ed.document.tubes || []).find((u) => ed.sel.curves.includes(u.curve));
+    if (!tube) { ed.ui.message = 'Select a curve with a profile, then paint twist along it'; return; }
+    stage.value.setOrbit(false);
+    press = { x: e.clientX, y: e.clientY, kind: 'twist', tube: tube.id };
+    dabTwist(e, press);
   } else if (props.tool === 'guide') {
     // a guide: a line dragged across the curves on the screen
     stage.value.setOrbit(false);
@@ -109,6 +132,7 @@ function onMove(e) {
     if (w && Math.hypot(w.p[0] - last[0], w.p[1] - last[1], w.p[2] - last[2]) >= 0.003) { press.stroke.push(w.p); view.setStroke(press.stroke); }
     return;
   }
+  if (press.kind === 'twist') { dabTwist(e, press); return; }
   if (press.kind === 'guide') {
     press.to = [e.clientX, e.clientY];
     const a = onHead({ clientX: press.from[0], clientY: press.from[1] }), b = onHead(e, a);
@@ -138,6 +162,7 @@ function onUp(e) {
   if (pr.kind === 'draw') ed.drawPoint(pr.start, { anchor: pr.anchor });
   else if (pr.kind === 'stroke') { view.setStroke(null); ed.addStroke(strokeAnchors(pr.stroke, 0.025, resample), { start: pr.anchor }); }
   else if (pr.kind === 'drag') { if (pr.moved) ed.commitMove(); }
+  else if (pr.kind === 'twist') ed.commitProps('Paint twist');
   else if (pr.kind === 'guide') { view.setStroke(null); ed.addGuide(guideHits(pr.from, pr.to)); }
   else if (pr.kind === 'scissors') { view.setStroke(null); ed.cutWallAlong(pr.wall, strokeAnchors(pr.stroke, 0.025, resample)); }
   else if (pr.kind === 'pick' && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < 4) pick(e, pr.shift);

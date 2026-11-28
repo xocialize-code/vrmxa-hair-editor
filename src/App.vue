@@ -16,11 +16,13 @@ import Toggle from '@/components/Toggle.vue';
 import ColourRow from '@/components/ColourRow.vue';
 import Viewport from './viewport/Viewport.vue';
 import TryOn from './viewport/TryOn.vue';
+import ProfileEditor from './ProfileEditor.vue';
+import { PROFILES } from './core/tube.js';
 import { hairGlb, hairItem, documentFromItem, LICENCES } from './core/export.js';
 import { serializeDocument } from './core/document.js';
 import { mergeWorn } from '@vrmxa-core/closet/avatar.js';
 import { createEditor } from './editor.js';
-import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS } from './core/document.js';
+import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS, tubeOfCurve } from './core/document.js';
 import { APP_NAME, CREDIT_TEXT, CREDIT_URL } from './credit.js';
 import { look, toggleLook } from '@/theme.js';
 
@@ -85,15 +87,23 @@ const tools = [
   { value: 'move', label: '', icon: 'move-3d', title: 'Move the selected anchors with the gizmo (G)' },
   { value: 'guide', label: '', icon: 'ruler', title: 'Drag a line across curves: a loop goes along it (U)' },
   { value: 'scissors', label: '', icon: 'scissors', title: 'Draw a line on a wall to cut it in two along it (X)' },
+  { value: 'twist', label: '', icon: 'rotate-cw', title: 'Paint twist along the selected profile lock (T)' },
 ];
-const toolNames = { select: 'Select', draw: 'Draw', move: 'Move', guide: 'Guide', scissors: 'Scissors' };
+const toolNames = { select: 'Select', draw: 'Draw', move: 'Move', guide: 'Guide', scissors: 'Scissors', twist: 'Twist' };
 const hints = {
   select: 'Click to select · Shift adds · Drag an anchor to move it over the head · J welds anchors · C shows the mesh',
   draw: 'Click on the head to place anchors · Start or end on an anchor to share it · Enter or double-click finishes · Drag to draw freehand',
   move: 'Drag the gizmo to move the selected anchors',
   guide: 'Drag a line across two or more curves: a loop will go exactly along it',
   scissors: 'Draw along a wall, from its root towards its tip: it is cut in two along your line',
+  twist: 'Paint along the selected profile lock: clockwise · Ctrl/⌘ anticlockwise · Alt erases · Shift smooths',
 };
+// ---- profile locks (phase 4a) ----
+const presets = Object.keys(PROFILES).map((k) => ({ value: k, label: k }));
+const places = [{ value: 0, label: 'Start' }, { value: 1, label: 'Middle' }, { value: 2, label: 'End' }];
+const place = ref(0);
+const brush = reactive({ strength: 0.5, radius: 60, amount: 0.35 });
+const deg = (v) => `${Math.round(v)}°`;
 const modes = [{ value: 'walls', label: 'Walls', icon: 'layers', title: 'Curves, anchors and walls, for editing' }, { value: 'mesh', label: 'Mesh', icon: 'grid-2x2', title: 'The converted hair (C)' }];
 const tips = [{ value: 'point', label: 'Point', title: 'Every column meets in one vertex at the tip' }, { value: 'gradual', label: 'Gradual', title: 'Columns merge one per loop towards the tip' }, { value: 'open', label: 'Open', title: 'The tip is left as wide as its curves end' }];
 const mm = (v) => `${(v * 1000).toFixed(1)} mm`;
@@ -102,7 +112,7 @@ const totals = computed(() => {
   const c = converted.value;
   if (!c) return null;
   const sum = (k) => c.reduce((s, g) => s + g[k], 0);
-  return [['Locks', String(sum('locks'))], ['Quads', String(sum('quads'))], ['Triangles', String(sum('tris'))], ['Vertices', String(sum('vertices'))]];
+  return [['Locks', String(sum('locks'))], ...(sum('tubes') ? [['Profile locks', String(sum('tubes'))]] : []), ['Quads', String(sum('quads'))], ['Triangles', String(sum('tris'))], ['Vertices', String(sum('vertices'))]];
 });
 const backends = [{ value: 'auto', label: 'Auto' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl', label: 'WebGL' }];
 const backendChoice = computed({
@@ -119,6 +129,9 @@ const groups = computed(() => { const d = live(); return d.groups.map((g) => ({
   walls: d.walls.filter((w) => w.group === g.id),
 })); });
 const curve = computed(() => { const d = live(); const c = ed.sel.curves.length === 1 ? getCurve(d, ed.sel.curves[0]) : null; return c && { ...c }; });
+const tube = computed(() => { const d = live(); const u = curve.value ? tubeOfCurve(d, curve.value.id) : null; return u && structuredClone(u); });
+const curveWalled = computed(() => { const d = live(); return !!curve.value && d.walls.some((w) => w.a === curve.value.id || w.b === curve.value.id); });
+const setTube = (k, i, v) => { const u = tube.value; if (!u) return; const arr = [...u[k]]; arr[i] = v; ed.setProps('tube', u.id, { [k]: arr }); };
 const wall = computed(() => { const d = live(); const w = ed.sel.walls.length === 1 ? getWall(d, ed.sel.walls[0]) : null; return w && { ...w }; });
 const group = computed(() => { const d = live(); const g = ed.sel.group ? getGroup(d, ed.sel.group) : null; return g && { ...g }; });
 const guide = computed(() => { const d = live(); const g = ed.sel.guides.length === 1 ? getGuide(d, ed.sel.guides[0]) : null; return g && { ...g }; });
@@ -166,6 +179,7 @@ function onKey(e) {
   else if (e.key === 'j' || e.key === 'J') ed.weldSelected();
   else if (e.key === 'u' || e.key === 'U') tool.value = 'guide';
   else if (e.key === 'x' || e.key === 'X') tool.value = 'scissors';
+  else if (e.key === 't' || e.key === 'T') tool.value = 'twist';
   else if (e.key === 'c' || e.key === 'C') mode.value = mode.value === 'mesh' ? 'walls' : 'mesh';
   else if (e.key === 'Escape' && tool.value !== 'draw') ed.clearSelection();
 }
@@ -233,7 +247,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           </div>
         </div>
       </Panel>
-      <Viewport ref="view" :editor="ed" :tool="tool" :mode="mode" :show-walls="showWalls" @converted="(c) => (converted = c)" :renderer="renderer" :accent="accent" @ready="onReady" @failed="onFailed">
+      <Viewport ref="view" :editor="ed" :tool="tool" :mode="mode" :show-walls="showWalls" @converted="(c) => (converted = c)" :renderer="renderer" :accent="accent" :brush="brush" @ready="onReady" @failed="onFailed">
         <div class="stage-hint"><b>{{ toolNames[tool] }}</b> · {{ hints[tool] }}</div>
       </Viewport>
       <Panel side="right" title="Properties">
@@ -245,6 +259,37 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <select id="curve-group" class="field" :value="curve.group" @change="ed.moveToGroup($event.target.value)">
             <option v-for="g in doc.groups" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
+          <template v-if="tube">
+            <div class="caption" style="margin-top: 16px">{{ tube.name }} · a profile swept along this curve</div>
+            <select id="profile-preset" class="field mt-2" value="" @change="ed.setProfilePreset(tube.id, $event.target.value, null); $event.target.value = ''">
+              <option value="" disabled>Preset for all three…</option>
+              <option v-for="p in presets" :key="p.value" :value="p.value">{{ p.label }}</option>
+            </select>
+            <Segmented id="profile-place" class="mt-2" v-model="place" :options="places" block label="Profile" />
+            <ProfileEditor id="profile-editor" class="mt-2" :points="tube.profs[place]" :ghost="place > 0 ? tube.profs[place - 1] : null"
+              @move="(j, xy) => ed.moveProfilePoint(tube.id, place, j, xy)" @release="ed.commitProps('Move profile point')"
+              @insert="(j) => ed.insertProfilePoint(tube.id, j)" @remove="(j) => ed.removeProfilePoint(tube.id, j)" />
+            <div style="display: flex; gap: 6px" class="mt-2">
+              <Btn v-if="place > 0" id="profile-same" class="grow" variant="ghost" icon="copy" @click="ed.copyProfile(tube.id, place - 1, place)">Same as {{ places[place - 1].label.toLowerCase() }}</Btn>
+              <span class="caption grow">{{ tube.profs[0].length }} points · click an edge to add · double-click to remove</span>
+            </div>
+            <Slider id="tube-radius" class="mt-2" :name="`Radius, ${places[place].label.toLowerCase()}`" :value="tube.r[place]" :min="0.001" :max="0.06" :step="0.0005" :display="mm(tube.r[place])" @update:value="(v) => setTube('r', place, v)" @release="ed.commitProps('Profile radius')" />
+            <Slider id="tube-rot" :name="`Rotation, ${places[place].label.toLowerCase()}`" :value="tube.rot[place]" :min="-180" :max="180" :step="1" centred :display="deg(tube.rot[place])" :reset-to="0" @update:value="(v) => setTube('rot', place, v)" @release="ed.commitProps('Profile rotation')" />
+            <div class="setting mt-2" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Narrow the tip to a point</span><Toggle id="tube-collapse" :model-value="tube.collapse" label="Narrow the tip" @update:model-value="(v) => ed.setProps('tube', tube.id, { collapse: v }, v ? 'Tip to a point' : 'Open tip')" /></div>
+            <Slider v-if="tube.collapse" id="tube-tip" name="Tip length" :value="tube.tipLen" :min="0.02" :max="0.8" :step="0.01" :display="pct(tube.tipLen)" :reset-to="0.25" @update:value="(v) => ed.setProps('tube', tube.id, { tipLen: v })" @release="ed.commitProps('Tip length')" />
+            <div class="caption" style="margin-top: 16px">Twist</div>
+            <template v-if="tube.twist">
+              <Slider id="twist-deg" class="mt-2" name="Angle at full weight" :value="tube.twist.deg" :min="0" :max="720" :step="5" :display="deg(tube.twist.deg)" :reset-to="180" @update:value="(v) => ed.setProps('tube', tube.id, { twist: { ...tube.twist, deg: v } })" @release="ed.commitProps('Twist angle')" />
+              <Slider id="brush-strength" name="Brush weight" :value="brush.strength" :min="0.05" :max="1" :step="0.05" :display="pct(brush.strength)" @update:value="(v) => (brush.strength = v)" />
+              <Slider id="brush-radius" name="Brush size" :value="brush.radius" :min="10" :max="300" :step="5" :display="`${brush.radius} px`" @update:value="(v) => (brush.radius = v)" />
+              <div style="display: flex; gap: 6px" class="mt-2">
+                <Btn id="twist-brush" class="grow" :variant="tool === 'twist' ? 'primary' : 'ghost'" icon="rotate-cw" @click="tool = 'twist'">Paint twist (T)</Btn>
+                <Btn id="twist-remove" class="grow" variant="ghost" icon="trash-2" @click="ed.removeTwist(tube.id)">Remove</Btn>
+              </div>
+            </template>
+            <Btn v-else id="twist-add" class="mt-2" variant="ghost" icon="rotate-cw" block @click="ed.addTwistTo(tube.id); tool = 'twist'">Add twist</Btn>
+          </template>
+          <Btn v-else-if="!curveWalled" id="add-profile" class="mt-2" variant="ghost" icon="shapes" block title="Make a lock of this one curve by sweeping a profile along it" @click="ed.addProfile()">Add profile</Btn>
         </template>
         <template v-else-if="wall">
           <div class="caption">{{ wall.name }} · {{ getCurve(doc, wall.a)?.name }} to {{ getCurve(doc, wall.b)?.name }}</div>

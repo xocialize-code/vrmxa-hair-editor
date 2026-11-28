@@ -12,6 +12,7 @@ import { lockRows, CONV_DEFAULTS } from './rows.js';
 import { wallMesh, sampleCurves, SPEC_HEAD, SAMPLES_PER_SPAN } from './wall.js';
 import { polylineLength, resample } from './curve.js';
 import { crownMesh } from './crown.js';
+import { tubeMesh } from './tube.js';
 import { dist, lerp, scale, add, clamp } from './vec.js';
 
 /** A group's conversion settings, with V1's defaults for what it doesn't set. */
@@ -251,6 +252,7 @@ export function weld(pos, faces, eps, attrs = null, merge = (list) => list[0]) {
  * → [{ group, pos, faces, quads, tris, locks, step, attrs? }]
  * `attr` (optional): per-vertex data carried through the same welds, for the rig (rig.js):
  *   { lock(lock, index, parts) → one per vertex of the parts in order, crown(crown, mesh) → one per vertex,
+ *     tube(tube, index, mesh) → one per vertex of the tube's rings in order,
  *     mirror(a) → the attr of a vertex's mirror image, merge([a, …]) → the attr of a welded vertex }
  */
 export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc), attr = null } = {}) {
@@ -270,6 +272,18 @@ export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(
     g.faces.push(...welded.faces.map((f) => f.map((i) => i + o)));
     if (attr) g.attrs.push(...welded.attrs);
     g.locks++;
+  });
+  // profile locks: swept along their curve (tube.js), welded within themselves (a collapsed tip becomes one vertex)
+  (doc.tubes || []).forEach((u, ti) => {
+    const conv = convOf(getGroup(doc, u.group));
+    const m = tubeMesh(u, samples.get(u.curve), { conv, center: head.center });
+    if (!m) return;
+    const w = weld(m.pos, m.faces, conv.step * 0.04, attr ? attr.tube(u, ti, m) : null, attr?.merge);
+    const g = groupOf(u.group, conv.step), o = g.pos.length;
+    g.pos.push(...w.pos);
+    g.faces.push(...w.faces.map((f) => f.map((i) => i + o)));
+    if (attr) g.attrs.push(...w.attrs);
+    g.tubes = (g.tubes || 0) + 1;
   });
   // crowns: their own topology, added to their group's mesh (not welded to the locks, which meet them loop to loop)
   for (const k of doc.crowns || []) {

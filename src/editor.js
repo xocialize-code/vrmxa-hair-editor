@@ -2,7 +2,9 @@
 // Plain functions over a reactive object, so the panels and the viewport read the same thing and the tests can drive it
 // without a GPU.
 import { reactive, shallowRef, triggerRef } from 'vue';
-import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown } from './core/document.js';
+import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve } from './core/document.js';
+import { sampleCurves } from './core/wall.js';
+import { insertProfilePoint, removeProfilePoint, paintMask, profilesOf } from './core/tube.js';
 import { wallMiddle } from './core/convert.js';
 import { createHistory } from './core/history.js';
 
@@ -209,6 +211,70 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       commit(`Add ${r.crown.name}`);
       return r;
     },
+    // ---- profile locks and twist (phase 4a) ----
+    /** A profile lock on the selected curve (one curve, without walls). */
+    addProfile(profile = 'Quad') {
+      const d = doc.value;
+      if (sel.curves.length !== 1) { ui.message = 'Select one curve to sweep a profile along'; return null; }
+      const id = sel.curves[0];
+      if (tubeOfCurve(d, id)) { ui.message = 'That curve already has a profile'; return null; }
+      const t = addTube(d, id, { profile, samples: sampleCurves(d) });
+      if (!t) { ui.message = 'A curve with walls is already a lock: profiles go on a curve of their own'; return null; }
+      commit(`Add ${t.name}`);
+      return t;
+    },
+    addTwistTo(tubeId) {
+      const tw = addTwist(doc.value, tubeId);
+      if (tw) commit('Add twist');
+      return tw;
+    },
+    removeTwist(tubeId) {
+      const t = getTube(doc.value, tubeId);
+      if (!t?.twist) return;
+      t.twist = null;
+      commit('Remove twist');
+    },
+    /** A preset for one of the profiles (k: 0 start, 1 middle, 2 end; null: all three); the others follow its count. */
+    setProfilePreset(tubeId, name, k = null) {
+      const t = getTube(doc.value, tubeId);
+      if (!t) return;
+      const fresh = profilesOf(name);
+      if (k === null || fresh[0].length !== t.profs[0].length) t.profs = fresh; else t.profs[k] = fresh[k];
+      commit(`Profile ${name}`);
+    },
+    /** Move point j of profile k, live (commitProps on release). */
+    moveProfilePoint(tubeId, k, j, xy) {
+      const t = getTube(doc.value, tubeId);
+      if (!t) return;
+      t.profs[k][j] = [Math.round(xy[0] * 1000) / 1000, Math.round(xy[1] * 1000) / 1000];
+      changed();
+    },
+    copyProfile(tubeId, from, to) {
+      const t = getTube(doc.value, tubeId);
+      if (!t) return;
+      t.profs[to] = t.profs[from].map((q) => [...q]);
+      commit('Copy profile');
+    },
+    insertProfilePoint(tubeId, j) {
+      const t = getTube(doc.value, tubeId);
+      if (!t || t.profs[0].length >= 32) return;
+      t.profs = insertProfilePoint(t.profs, j);
+      commit('Add profile point');
+    },
+    removeProfilePoint(tubeId, j) {
+      const t = getTube(doc.value, tubeId);
+      if (!t || t.profs[0].length <= 3) return;
+      t.profs = removeProfilePoint(t.profs, j);
+      commit('Remove profile point');
+    },
+    /** One dab of the twist brush, live: weightOf(i) is how much sample i of the mask is under the brush (0…1). */
+    paintTwist(tubeId, weightOf, opts) {
+      const t = getTube(doc.value, tubeId);
+      if (!t) return;
+      if (!t.twist) addTwist(doc.value, tubeId);
+      t.twist.mask = paintMask(t.twist.mask, weightOf, opts);
+      changed();
+    },
     /** Bake a mirrored group into real curves in a new group. */
     bakeMirror(groupId) {
       const m = bakeMirror(doc.value, groupId);
@@ -236,7 +302,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
     /** Change settings of a curve, wall or group live; `name` makes it an undo step (a slider's release). */
     setProps(kind, id, props, name = null) {
       const d = doc.value;
-      const it = kind === 'curve' ? getCurve(d, id) : kind === 'wall' ? getWall(d, id) : kind === 'guide' ? getGuide(d, id) : getGroup(d, id);
+      const it = kind === 'curve' ? getCurve(d, id) : kind === 'wall' ? getWall(d, id) : kind === 'guide' ? getGuide(d, id) : kind === 'tube' ? getTube(d, id) : getGroup(d, id);
       if (!it) return;
       Object.assign(it, props);
       if (name) commit(name); else changed();
@@ -254,6 +320,7 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       const curves = new Set(sel.curves);
       for (const c of d.curves) if (curves.has(c.id)) c.group = groupId;
       for (const w of d.walls) if (curves.has(w.a) || curves.has(w.b)) w.group = getCurve(d, w.a).group;
+      for (const u of d.tubes || []) if (curves.has(u.curve)) u.group = groupId;
       commit(`Move to ${getGroup(d, groupId)?.name}`);
     },
 

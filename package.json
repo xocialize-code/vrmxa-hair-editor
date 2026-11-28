@@ -1,7 +1,7 @@
 {
   "name": "vrmxa-hair-editor",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "VRMXA Hair Editor: hair for VRMXA characters, on the VRMXG engine. Hair editor based on Stylized HairMesh Creator / HairHarpy by catarackta (https://catarackta.netlify.app/).",
   "license": "Apache-2.0",
   "type": "module",
