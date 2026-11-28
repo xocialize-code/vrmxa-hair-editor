@@ -1,0 +1,141 @@
+// What the viewport draws for a document: curves as lines, anchors as dots, walls as surfaces with their grid, the
+// curve being drawn with a ghost to the pointer, and the selection in the accent colour. Rebuilt from the document
+// on every change (documents are small); picking works on the same samples, in screen space.
+import { sampleCurves, buildWalls, SPEC_HEAD } from '../core/wall.js';
+import { convertDocument, pointAt, convOf } from '../core/convert.js';
+import { crownMesh } from '../core/crown.js';
+import { SAMPLES_PER_SPAN } from '../core/wall.js';
+
+const CURVE = '#e8e8e8', CURVE_SEL = null, ANCHOR = '#ffffff', GHOST = '#ffaa33', GUIDE = '#5fe39a';
+const mirrorPts = (pts) => pts.map((p) => [-p[0], p[1], p[2]]);
+
+export function createHairView(overlay, { accent = '#2f6fed', head = SPEC_HEAD } = {}) {
+  let parts = [];
+  let samples = new Map();
+  let walls = [];
+  let ghost = null;
+  let anchorPts = [];
+  let meshes = [];
+  let guideLines = [];
+  const sel = { accent };
+
+  function clear() { for (const p of parts) p.dispose(); parts = []; }
+
+  return {
+    get samples() { return samples; },
+    get walls() { return walls; },
+    get anchors() { return anchorPts; },
+    get guides() { return guideLines; },
+    setHead(h) { head = h; },
+
+    /** The converted meshes of the last render in 'mesh' mode (convertDocument's groups), else []. */
+    get meshes() { return meshes; },
+
+    /**
+     * Draw `doc` with `selection` ({ curves, walls, anchors }) and the curve being drawn. `mode`: 'walls' (editing:
+     * curves, anchors, walls with their loops) or 'mesh' (the converted hair with its edges, curves faint on top).
+     */
+    render(doc, selection, { drawing = null, showWalls = true, wallOpacity = 0.92, mode = 'walls' } = {}) {
+      clear();
+      samples = sampleCurves(doc);
+      meshes = [];
+      if (mode === 'mesh') {
+        const color = new Map(doc.groups.map((g) => [g.id, g.color]));
+        meshes = convertDocument(doc, { head, samples });
+        for (const g of meshes) {
+          parts.push(overlay.mesh(g.pos, g.faces, { color: color.get(g.group) || '#6b4a3a' }));
+          const edges = new Map();
+          for (const f of g.faces) f.forEach((a, k) => { const b = f[(k + 1) % f.length]; const key = a < b ? `${a}_${b}` : `${b}_${a}`; if (!edges.has(key)) edges.set(key, [g.pos[a], g.pos[b]]); });
+          parts.push(overlay.segments([...edges.values()], { color: '#ffffff', opacity: 0.35 }));
+        }
+        walls = [];
+        anchorPts = []; // not drawn here, so not picked, dragged or snapped to
+        for (const c of doc.curves) { const pts = samples.get(c.id); if (pts?.length >= 2) parts.push(overlay.polyline(pts, { color: CURVE, width: 1, onTop: true, opacity: 0.35 })); }
+        return;
+      }
+      const selCurves = new Set(selection.curves), selWalls = new Set(selection.walls), selAnchors = new Set(selection.anchors);
+      const color = new Map(doc.groups.map((g) => [g.id, g.color]));
+      walls = showWalls ? buildWalls(doc, { head, samples }) : [];
+      for (const w of walls) {
+        const on = selWalls.has(w.wall);
+        const m = overlay.mesh(w.pos, w.faces, { color: color.get(w.group) || '#6b4a3a', opacity: wallOpacity, emissive: on ? sel.accent : 0x000000 });
+        m.object.userData.wall = w.wall; // for picking
+        parts.push(m);
+        const grid = [];
+        for (let k = 0; k < w.rows; k++) for (let j = 0; j < w.cols - 1; j++) grid.push([w.pos[k * w.cols + j], w.pos[k * w.cols + j + 1]]);
+        for (let j = 0; j < w.cols; j++) for (let k = 0; k < w.rows - 1; k++) grid.push([w.pos[k * w.cols + j], w.pos[(k + 1) * w.cols + j]]);
+        parts.push(overlay.segments(grid, { color: on ? sel.accent : '#ffffff', opacity: on ? 0.9 : 0.25 }));
+      }
+      // crowns: their surface, live, while editing (as V1 shows it)
+      for (const k of doc.crowns || []) {
+        const g = doc.groups.find((x) => x.id === k.group);
+        const m = crownMesh(doc, k, samples, { step: convOf(g).step, perSpan: SAMPLES_PER_SPAN });
+        if (!m) continue;
+        parts.push(overlay.mesh(m.pos, m.faces, { color: color.get(k.group) || '#6b4a3a', opacity: wallOpacity }));
+        const edges = new Map();
+        for (const f of m.faces) f.forEach((a, i) => { const b = f[(i + 1) % f.length]; const key = a < b ? `${a}_${b}` : `${b}_${a}`; if (!edges.has(key)) edges.set(key, [m.pos[a], m.pos[b]]); });
+        parts.push(overlay.segments([...edges.values()], { color: '#ffffff', opacity: 0.2 }));
+      }
+      // a mirrored group: its walls and curves shown faint on the other side of the head (V1's live mirror)
+      const mirrored = new Set(doc.groups.filter((g) => g.sym).map((g) => g.id));
+      for (const w of walls) if (mirrored.has(w.group)) parts.push(overlay.mesh(mirrorPts(w.pos), w.faces.map((f) => f.slice().reverse()), { color: color.get(w.group) || '#6b4a3a', opacity: 0.45 }));
+      for (const c of doc.curves) {
+        const pts = samples.get(c.id);
+        if (!pts || pts.length < 2) continue;
+        const on = selCurves.has(c.id) || c.id === drawing;
+        parts.push(overlay.polyline(pts, { color: on ? sel.accent : CURVE_SEL || CURVE, width: on ? 3 : 2, onTop: true }));
+        if (mirrored.has(c.group)) parts.push(overlay.polyline(mirrorPts(pts), { color: CURVE, width: 1, onTop: true, opacity: 0.4 }));
+      }
+      // guides: a green line through their hits, in the order they were drawn
+      guideLines = [];
+      for (const g of doc.guides || []) {
+        const pts = g.hits.map((h) => pointAt(samples.get(h.curve), h.t)).filter(Boolean);
+        if (pts.length < 2) continue;
+        guideLines.push({ id: g.id, pts });
+        const on = (selection.guides || []).includes(g.id);
+        parts.push(overlay.polyline(pts, { color: on ? sel.accent : GUIDE, width: on ? 4 : 3, onTop: true }));
+        parts.push(overlay.anchors(pts, { color: on ? sel.accent : GUIDE, radius: head.scale * 0.008 }));
+      }
+      const all = Object.entries(doc.anchors);
+      anchorPts = all.map(([id, p]) => ({ id, p }));
+      const plain = all.filter(([id]) => !selAnchors.has(id)).map(([, p]) => p);
+      const picked = all.filter(([id]) => selAnchors.has(id)).map(([, p]) => p);
+      if (plain.length) parts.push(overlay.anchors(plain, { color: ANCHOR, radius: head.scale * 0.011 }));
+      if (picked.length) parts.push(overlay.anchors(picked, { color: sel.accent, radius: head.scale * 0.016 }));
+    },
+
+    /** The ghost line from the last anchor of the curve being drawn to the pointer (null hides it). */
+    setGhost(from, to) {
+      if (ghost) { ghost.dispose(); ghost = null; }
+      if (from && to) ghost = overlay.polyline([from, to], { color: GHOST, width: 2, onTop: true, opacity: 0.8 });
+    },
+
+    /** The stroke being drawn freehand (head-space points), or null. */
+    setStroke(points) {
+      if (ghost) { ghost.dispose(); ghost = null; }
+      if (points && points.length >= 2) ghost = overlay.polyline(points, { color: GHOST, width: 2, onTop: true });
+    },
+
+    dispose() { clear(); if (ghost) ghost.dispose(); },
+  };
+}
+
+/** Screen-space picking over head-space points. `project(p)` → [x, y] in client pixels. */
+export function pickNearest(items, project, x, y, radius) {
+  let best = null, bd = radius * radius;
+  for (const it of items) {
+    const [sx, sy] = project(it.p);
+    const d = (sx - x) ** 2 + (sy - y) ** 2;
+    if (d <= bd) { bd = d; best = it; }
+  }
+  return best;
+}
+
+/** Fit a freehand stroke (head-space points, about 3 mm apart) with anchors about every `spacing` metres. */
+export function strokeAnchors(points, spacing = 0.025, resampleFn) {
+  if (points.length < 2) return points;
+  let len = 0;
+  for (let i = 1; i < points.length; i++) len += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1], points[i][2] - points[i - 1][2]);
+  const n = Math.max(2, Math.min(30, Math.round(len / spacing) + 1));
+  return resampleFn(points, n);
+}

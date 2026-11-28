@@ -1,0 +1,5 @@
+{
+  "about": "The VRMXG engine the studio's stage runs on (decision 2026-11-25: the app and the Quick Look viewer draw with the engine's render host; packages/vrmxa-core stays engine-free). Pinned by commit: CI checks this commit out with VRMXG_DEPLOY_KEY, release.sh refuses an engine at any other commit and records it in release.json. app/scripts/engine.mjs finds and checks it.",
+  "repository": "xocialize-code/vrmxa-game-engine",
+  "commit": "b5b252707824e069d82b4b99961f2c77481ca00c"
+}

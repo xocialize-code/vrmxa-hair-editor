@@ -1,0 +1,19 @@
+VRMXA Hair Editor
+Copyright 2026 Xocialize LLC
+
+Hair editor based on Stylized HairMesh Creator / HairHarpy by catarackta
+https://catarackta.netlify.app/
+
+Parts of this software are adapted from the source code of Stylized HairMesh Creator V1 (versions 1.0 to 1.0.3, the
+browser-based three.js version) by catarackta. The author gave written permission on 2026-11-27 to use, adapt and
+modify that source, and on 2026-11-28 to release this application, including the part based on the V1 code, under the
+MIT or Apache 2.0 licence. It is released under the Apache License, Version 2.0.
+
+This permission does not cover Stylized HairMesh Creator V2 or later (HairHarpy, C++), whose source stays under its own
+repository's licence. The HairHarpy name and logo are catarackta's and are not the name of this tool.
+
+Some files under src/studio/ and src/stage-effects/ come from VRMXA Avatar Studio, also by Xocialize LLC, and are
+released here under the Apache License, Version 2.0.
+
+The Spec base model this editor draws hair on is not part of this repository. It is distributed separately under the
+VRM Public License 1.0 (https://vrm.dev/licenses/1.0/).

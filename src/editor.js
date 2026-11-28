@@ -1,0 +1,317 @@
+// The editor's state and actions: the document, the selection, the curve being drawn, undo, save and open.
+// Plain functions over a reactive object, so the panels and the viewport read the same thing and the tests can drive it
+// without a GPU.
+import { reactive, shallowRef, triggerRef } from 'vue';
+import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown } from './core/document.js';
+import { wallMiddle } from './core/convert.js';
+import { createHistory } from './core/history.js';
+
+export const AUTOSAVE_KEY = 'vrmxa-hair-editor:document';
+const SAME_SPOT = 0.003; // metres
+
+export function createEditor({ storage = globalThis.localStorage, autosave = true } = {}) {
+  const doc = shallowRef(restore(storage) || newDocument());
+  const history = createHistory(doc.value);
+  const sel = reactive({ curves: [], walls: [], anchors: [], guides: [], group: null });
+  const ui = reactive({ drawing: null, undoName: null, redoName: null, message: '', revision: 0 });
+
+  function changed() {
+    triggerRef(doc);
+    ui.revision++;
+    ui.undoName = history.undoName;
+    ui.redoName = history.redoName;
+  }
+  function save() {
+    if (!autosave || !storage) return;
+    // a curve still being drawn may have one anchor, which the validator refuses: it is left out of the saved copy
+    const d = ui.drawing ? { ...doc.value, curves: doc.value.curves.filter((c) => c.anchors.length >= 2) } : doc.value;
+    try { storage.setItem(AUTOSAVE_KEY, serializeDocument(d)); } catch { /* full or blocked: the file save still works */ }
+  }
+  /** Record the current document as one undo step. */
+  function commit(name) {
+    if (history.commit(doc.value, name)) { save(); ui.message = ''; } // a step done: an old warning no longer applies
+    changed();
+  }
+  function prune() {
+    const d = doc.value;
+    sel.curves = sel.curves.filter((id) => getCurve(d, id));
+    sel.walls = sel.walls.filter((id) => getWall(d, id));
+    sel.anchors = sel.anchors.filter((id) => d.anchors[id]);
+    sel.guides = sel.guides.filter((id) => getGuide(d, id));
+    if (sel.group && !getGroup(d, sel.group)) sel.group = null;
+    if (ui.drawing && !getCurve(d, ui.drawing)) ui.drawing = null;
+  }
+  function clearSelection() { sel.curves = []; sel.walls = []; sel.anchors = []; sel.guides = []; }
+
+  const api = {
+    doc, sel, ui, history,
+    get document() { return doc.value; },
+    /** The group new curves go into: the selected one, else the selected curve's, else the first. */
+    targetGroup() {
+      const d = doc.value;
+      return sel.group || (sel.curves[0] && getCurve(d, sel.curves[0])?.group) || d.groups[0].id;
+    },
+
+    // ---- drawing ----
+    /** A click on the head while drawing: the first starts a curve, each next one adds an anchor. With `anchor` (an
+     *  existing anchor clicked), the curve uses that anchor: it starts from it, or runs into it (a fork, a shared tip). */
+    drawPoint(p, { anchor = null } = {}) {
+      const d = doc.value;
+      const cur = ui.drawing && getCurve(d, ui.drawing);
+      if (anchor && d.anchors[anchor]) {
+        if (cur) appendExisting(d, cur.id, anchor);
+        else {
+          const c = addCurveFrom(d, anchor, { group: api.targetGroup() });
+          ui.drawing = c.id;
+          clearSelection();
+          sel.curves = [c.id];
+        }
+        changed();
+        return;
+      }
+      if (cur) {
+        // a second click on the same spot (the two clicks of a double click that finishes the curve) adds nothing
+        const last = d.anchors[cur.anchors[cur.anchors.length - 1]];
+        if (Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) < SAME_SPOT) return;
+        appendAnchor(d, ui.drawing, p);
+      }
+      else {
+        // a curve of one anchor for now: it becomes a curve once a second anchor is placed (finishDrawing checks)
+        const c = addCurve(d, [p], { group: api.targetGroup() });
+        ui.drawing = c.id;
+        clearSelection();
+        sel.curves = [c.id];
+      }
+      changed();
+    },
+    /** Esc, Enter or a double click: the curve being drawn is finished (one anchor alone is dropped). */
+    finishDrawing() {
+      const id = ui.drawing;
+      ui.drawing = null;
+      if (!id) return null;
+      const c = getCurve(doc.value, id);
+      if (!c || c.anchors.length < 2) { removeItems(doc.value, [id]); prune(); changed(); ui.message = 'A curve needs at least 2 points'; return null; }
+      commit(`Draw ${c.name}`);
+      return c;
+    },
+    /** A freehand stroke, already fitted to anchors: one curve, one step. */
+    addStroke(points, { start = null } = {}) {
+      if (points.length < 2) return null;
+      if (ui.drawing) api.finishDrawing();
+      const d = doc.value;
+      // a stroke begun on an existing anchor starts from it (a fork)
+      let c;
+      if (start && d.anchors[start]) { c = addCurveFrom(d, start, { group: api.targetGroup() }); for (const p of points.slice(1)) appendAnchor(d, c.id, p); }
+      else c = addCurve(d, points, { group: api.targetGroup() });
+      clearSelection();
+      sel.curves = [c.id];
+      commit(`Draw ${c.name}`);
+      return c;
+    },
+
+    // ---- selection ----
+    select(kind, id, { add = false } = {}) {
+      const key = { curve: 'curves', wall: 'walls', anchor: 'anchors', guide: 'guides' }[kind];
+      if (!add) { clearSelection(); sel[key] = id ? [id] : []; }
+      else if (id) sel[key] = sel[key].includes(id) ? sel[key].filter((x) => x !== id) : [...sel[key], id];
+      if (kind === 'curve' && id) sel.group = null;
+    },
+    selectGroup(id) { clearSelection(); sel.group = id; },
+    clearSelection,
+    /** The anchors a move acts on: the selected anchors, else every anchor of the selected curves. */
+    movingAnchors() {
+      if (sel.anchors.length) return [...sel.anchors];
+      const d = doc.value;
+      return [...new Set(sel.curves.flatMap((id) => getCurve(d, id)?.anchors || []))];
+    },
+
+    // ---- edits ----
+    /** Move anchors live (no undo step until commitMove). */
+    setAnchors(positions) {
+      for (const [id, p] of positions) moveAnchor(doc.value, id, p);
+      changed();
+    },
+    commitMove() {
+      const n = api.movingAnchors().length;
+      commit(n === 1 ? 'Move anchor' : `Move ${n} anchors`);
+    },
+    /** A wall between the two selected curves (or each neighbouring pair, in the order they were selected). */
+    wallSelected() {
+      const ids = sel.curves;
+      if (ids.length < 2) { ui.message = 'Select two curves to put a wall between them'; return []; }
+      const made = [];
+      for (let i = 0; i < ids.length - 1; i++) { const w = addWall(doc.value, ids[i], ids[i + 1]); if (w) made.push(w); }
+      if (!made.length) { ui.message = 'Those curves already have a wall'; return []; }
+      commit(made.length === 1 ? `Add ${made[0].name}` : `Add ${made.length} walls`);
+      return made;
+    },
+    /** Weld the selected anchors into one, at their middle (two curves sharing a root, a tip or a fork point). */
+    weldSelected() {
+      if (sel.anchors.length < 2) { ui.message = 'Select two or more anchors to weld them'; return null; }
+      const n = sel.anchors.length;
+      const keep = weldAnchors(doc.value, sel.anchors);
+      clearSelection();
+      prune();
+      if (keep) sel.anchors = [keep];
+      commit(`Weld ${n} anchors`);
+      return keep;
+    },
+    /** A guide from hits [{ curve, t }] (the viewport finds where a line drawn across the curves crosses them). */
+    addGuide(hits) {
+      const g = addGuide(doc.value, hits);
+      if (!g) { ui.message = 'Draw the guide across at least two curves'; return null; }
+      clearSelection();
+      sel.guides = [g.id];
+      commit(`Add ${g.name}`);
+      return g;
+    },
+    /** Cut the selected curve at its selected anchor (or the curve the selected anchor is an inner anchor of). */
+    splitAtAnchor() {
+      const d = doc.value, a = sel.anchors[0];
+      if (!a) { ui.message = 'Select an anchor in the middle of a curve to cut it there'; return null; }
+      const c = d.curves.find((x) => (sel.curves.length ? sel.curves.includes(x.id) : true) && x.anchors.indexOf(a) > 0 && x.anchors.indexOf(a) < x.anchors.length - 1);
+      if (!c) { ui.message = 'That anchor is at the end of its curve'; return null; }
+      const n = splitCurve(d, c.id, a);
+      if (!n) { ui.message = 'A curve with walls can’t be cut: remove its walls first'; return null; }
+      clearSelection();
+      sel.curves = [c.id, n.id];
+      commit(`Cut ${c.name}`);
+      return n;
+    },
+    /** Split the selected wall along its middle with a new curve. */
+    splitSelectedWall(head) {
+      const w = sel.walls[0];
+      if (!w) { ui.message = 'Select a wall to split it'; return null; }
+      const mid = wallMiddle(doc.value, w, head ? { head } : {});
+      const r = mid && splitWall(doc.value, w, mid);
+      if (!r) { ui.message = 'That wall can’t be split'; return null; }
+      clearSelection();
+      sel.curves = [r.curve.id];
+      commit(`Split ${getWall(doc.value, w)?.name || 'wall'}`);
+      return r;
+    },
+    /** Cut a wall in two along a line drawn on it (the Scissors tool): the line becomes the curve between the halves. */
+    cutWallAlong(wallId, points) {
+      if (points.length < 2) { ui.message = 'Draw the cut along the wall, from one end towards the other'; return null; }
+      const r = splitWall(doc.value, wallId, points);
+      if (!r) return null;
+      clearSelection();
+      sel.curves = [r.curve.id];
+      commit(`Cut ${getWall(doc.value, wallId)?.name || 'wall'}`);
+      return r;
+    },
+    /** A crown from the template fitted on the head (the viewport fits it): a new group with its curves. */
+    addCrown(placed) {
+      if (!placed) { ui.message = 'The crown couldn’t be fitted on the head'; return null; }
+      const r = addCrown(doc.value, placed);
+      clearSelection();
+      sel.group = r.group.id;
+      commit(`Add ${r.crown.name}`);
+      return r;
+    },
+    /** Bake a mirrored group into real curves in a new group. */
+    bakeMirror(groupId) {
+      const m = bakeMirror(doc.value, groupId);
+      if (!m) return null;
+      sel.group = m.id;
+      commit(`Make ${m.name}`);
+      return m;
+    },
+    /** Change a group's conversion settings live; `name` makes it an undo step. */
+    setConv(groupId, props, name = null) {
+      const g = getGroup(doc.value, groupId);
+      if (!g) return;
+      g.conv = { ...(g.conv || {}), ...props };
+      if (name) commit(name); else changed();
+    },
+    deleteSelected() {
+      const ids = [...sel.anchors, ...sel.curves, ...sel.walls, ...sel.guides];
+      if (!ids.length) return [];
+      const gone = removeItems(doc.value, ids);
+      clearSelection();
+      prune();
+      commit(gone.length === 1 ? 'Delete' : `Delete ${ids.length} items`);
+      return gone;
+    },
+    /** Change settings of a curve, wall or group live; `name` makes it an undo step (a slider's release). */
+    setProps(kind, id, props, name = null) {
+      const d = doc.value;
+      const it = kind === 'curve' ? getCurve(d, id) : kind === 'wall' ? getWall(d, id) : kind === 'guide' ? getGuide(d, id) : getGroup(d, id);
+      if (!it) return;
+      Object.assign(it, props);
+      if (name) commit(name); else changed();
+    },
+    commitProps(name) { commit(name); },
+    newGroup() {
+      const g = addGroup(doc.value);
+      sel.group = g.id;
+      commit(`Add ${g.name}`);
+      return g;
+    },
+    /** Move the selected curves (with their walls) into a group. */
+    moveToGroup(groupId) {
+      const d = doc.value;
+      const curves = new Set(sel.curves);
+      for (const c of d.curves) if (curves.has(c.id)) c.group = groupId;
+      for (const w of d.walls) if (curves.has(w.a) || curves.has(w.b)) w.group = getCurve(d, w.a).group;
+      commit(`Move to ${getGroup(d, groupId)?.name}`);
+    },
+
+    // ---- undo ----
+    undo() {
+      if (ui.drawing) api.finishDrawing();
+      const d = history.undo();
+      if (!d) return false;
+      doc.value = d;
+      prune();
+      save();
+      changed();
+      return true;
+    },
+    redo() {
+      const d = history.redo();
+      if (!d) return false;
+      doc.value = d;
+      prune();
+      save();
+      changed();
+      return true;
+    },
+
+    // ---- files ----
+    /** The text of the document as saved. */
+    saveText() { if (ui.drawing) api.finishDrawing(); return serializeDocument(doc.value); },
+    /** Open a document from text; the current one is replaced and the undo list starts over. → { ok, errors } */
+    open(text) {
+      const r = parseDocument(text);
+      if (!r.ok) { ui.message = `Not a hair document: ${r.errors[0]?.path} ${r.errors[0]?.message}`.trim(); return r; }
+      doc.value = r.document;
+      ui.drawing = null;
+      clearSelection();
+      sel.group = null;
+      history.reset(doc.value);
+      save();
+      changed();
+      return r;
+    },
+    /** Start a new, empty document (an undo step, so it can be taken back). */
+    clearAll() {
+      doc.value = fillDefaults(newDocument());
+      ui.drawing = null;
+      clearSelection();
+      sel.group = null;
+      commit('New document');
+    },
+  };
+  changed();
+  return api;
+}
+
+function restore(storage) {
+  try {
+    const text = storage?.getItem(AUTOSAVE_KEY);
+    if (!text) return null;
+    const r = parseDocument(text);
+    return r.ok ? r.document : null;
+  } catch { return null; }
+}

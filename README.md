@@ -1,0 +1,68 @@
+# VRMXA Hair Editor
+
+> Hair editor based on Stylized HairMesh Creator / HairHarpy by catarackta — <https://catarackta.netlify.app/>
+
+Hair for VRMXA characters: curves drawn on the head, walls between them, converted to clean quads, then rigged into a
+VRM hair item. It is a small Vue app on the [VRMXG engine](https://github.com/xocialize-code/vrmxa-game-engine). It
+starts from the V1 source of catarackta's Stylized HairMesh Creator (1.0.3), adapted with the author's written
+permission and released, with the author's agreement, under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+It will also become the **Locks** way of the Hair Studio in VRMXA Avatar Studio.
+
+| | |
+|---|---|
+| Licence | [Apache-2.0](LICENSE), with the credit and terms in [NOTICE](NOTICE), which forks keep |
+| What V1 holds, and what each part becomes | [V1-INVENTORY.md](V1-INVENTORY.md) |
+| State | Phase 3c of 7: curves drawn on Spec's head (clicks or freehand, starting from or ending on existing anchors), anchors dragged or welded, curves cut, walls with bulge and segments or split in two, guides, mirrored groups, a crown fitted on the head, loops shared along welded trunks, a Scissors tool for walls, and conversion to one quad mesh per group with V1's loop placement and point, gradual or open tips (Walls / Mesh display). Next: modifiers (4), rigging and the VRM hair item (5) |
+
+## Run
+
+```bash
+npm install
+npm run engine fetch   # the VRMXG engine at the pinned commit, into .engine/
+npm run dev        # http://127.0.0.1:5230 (copies Spec first: npm run spec)
+npm test
+npm run build
+```
+
+- **Spec**: the head the editor draws on. `npm run spec` copies `spec.vrm` from `$VRMXA_SPEC_VRM`, or from
+  `VRMXA_Specification/assets/spec/spec.vrm` beside this folder (or beside a parent), into `public/models/`
+  (git-ignored). Spec is under the VRM Public License 1.0 and is not in this repository; without it the editor says
+  Spec is missing.
+- **The engine**: three r187, three-vrm 3.5.5 and `@vrmxg/*` come from the VRMXG engine at the commit pinned in
+  `vrmxg.json`, found by `scripts/engine.mjs`: `$VRMXG_ENGINE`, else `.engine/`, else a `vrmxa-game-engine` checkout
+  beside this folder or a parent. `npm run engine fetch` clones the pinned commit into `.engine/` and installs it.
+  `oneCopy` refuses a build with two copies of anything.
+- **Renderer**: `?renderer=webgpu` or `?renderer=webgl` forces one; otherwise WebGPU where there is an adapter.
+- **From the page**: `window.__hairEditor` (`info`, `editor`, `tool`, `view()`) for the preview and checks.
+- **Keys**: V select, D draw, G move, W wall between the selected curves, J weld the selected anchors, U guide, X scissors, C walls or mesh, ⌫ delete, ⌘Z / ⇧⌘Z undo and redo, ⌘S save; Enter, Esc or a double click finishes a curve.
+- **Files**: Save writes `hair.vrmxa-hair.json` (format `vrmxa-hair-editor`, version 1, every default written out); Open reads one back through the validator. The page also keeps the document in `localStorage` between visits.
+
+## How it is put together
+
+| Folder | What |
+|---|---|
+| `src/App.vue` | The one screen: tools, viewport, display panel, About with the credit |
+| `src/viewport/` | `Viewport.vue` (Spec on the studio's stage, `src/studio/stage/engine.js`), `overlay.js` (lines and anchors on either backend) |
+| `src/core/` | The editor's model and maths, with no DOM and no three objects: `document.js` (format, validator, limits), `curve.js`, `wall.js`, `rows.js` (where loops go), `convert.js` (to quads), `history.js` |
+| `src/editor.js` | The editor's state and actions over the document: what the panels and the viewport call |
+| `src/viewport/hairView.js` | What the viewport draws for a document, and picking |
+| `src/credit.js` | The credit line, in one place |
+| `src/studio/` | Pieces of VRMXA Avatar Studio: design tokens and styles, components, the stage (`stage/engine.js`) |
+| `src/stage-effects/` | The studio's stage effects (the reveal the stage plays) |
+| `tests/` | vitest |
+
+`@` is `src/studio`. `@vrmxa-core` is the public [vrmxa-core](https://github.com/xocialize-code/vrmxa-core) library,
+installed from GitHub at a pinned commit.
+
+## Contributing
+
+Contributions are welcome under Apache-2.0. Two sources are off limits, and nothing here may be taken or adapted from
+them:
+
+- **Stylized HairMesh Creator V2 and later (HairHarpy, the C++ version)**: its source is excluded from the author's
+  permission.
+- **The Blender port of V1 (`hairmesh`, GPL-3.0-or-later)**: a separate work under a licence this repository can't
+  take.
+
+`tests/credit.test.js` checks that the credit stays word for word in the README, NOTICE, `package.json` and the app,
+and that no source file points at either.

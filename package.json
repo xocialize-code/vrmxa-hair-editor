@@ -1,0 +1,40 @@
+{
+  "name": "vrmxa-hair-editor",
+  "private": true,
+  "version": "0.4.0",
+  "description": "VRMXA Hair Editor: hair for VRMXA characters, on the VRMXG engine. Hair editor based on Stylized HairMesh Creator / HairHarpy by catarackta (https://catarackta.netlify.app/).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "spec": "node scripts/copy-spec.mjs",
+    "predev": "node scripts/copy-spec.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/copy-spec.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "engine": "node scripts/engine.mjs"
+  },
+  "dependencies": {
+    "@xocialize/vrmxa-core": "github:xocialize-code/vrmxa-core#c7a1c3bdd91855e22d6a7c1a4656581ea4923b83",
+    "lucide-vue-next": "1.0.0",
+    "vue": "3.5.45"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.11",
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "21.0.4",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  },
+  "overrides": {
+    "@vue/shared": "3.5.45",
+    "@vue/compiler-core": "3.5.45",
+    "@vue/compiler-dom": "3.5.45"
+  },
+  "//overrides": "All of Vue at the studio's 3.5.45: a fresh install pulled 3.5.46 for @vue/test-utils and nested @vue/shared three times, which oneCopy refuses.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xocialize-code/vrmxa-hair-editor.git"
+  }
+}

@@ -1,0 +1,141 @@
+/* VRMXA Avatar Studio: design tokens.
+   The colours are the testing-ground app's own two looks (src/theme.css), kept as they are.
+   Scale, type and sizes follow the fleet's Mac vocabulary (DesignScaffold): 13 px body, 11 px
+   caption, a 4-8-12-16-24-32 spacing scale, 6 px controls and 12 px containers.
+   `html.dark` switches the look; with neither class set, the system setting decides. */
+:root {
+  color-scheme: light;
+  /* surfaces */
+  --c-bg: #f6f7fa;
+  --c-panel: #f9fafc;
+  --c-surface: #ffffff;
+  --c-hover: #f0f3f8;
+  --c-pressed: #e6eaf2;
+  /* lines */
+  --c-border: #e3e6ec;
+  --c-border-strong: #d5dae3;
+  --c-border-soft: #eceef2;
+  /* text */
+  --c-text: #1f2430;
+  --c-text-2: #3a4150;
+  --c-muted: #7a8090;
+  --c-faint: #a3a9b6;
+  /* the one accent */
+  --c-accent: #2f6fed;
+  --c-accent-hover: #2861d6;
+  --c-accent-soft: #e9f1ff;
+  --c-accent-border: #c4d8fb;
+  --c-on-accent: #ffffff;
+  --c-focus: #2f6fed33;
+  /* the 3D stage */
+  --c-stage-top: #eef1f6;
+  --c-stage-bottom: #d9dfe8;
+  --c-stage-line: #c3cad6;
+  /* the build-up reveal (DES-10): drawn in the accent on the light stage, blended normally */
+  --c-reveal-wire: #2f6fed;
+  --c-reveal-band: #1d4fd0;
+  /* states */
+  --c-ok: #1e9e6a;
+  --c-ok-bg: #e8f7f0;
+  --c-ok-border: #a9dfc6;
+  --c-warn-bg: #fffaf0;
+  --c-warn-border: #f3d79c;
+  --c-warn-text: #9a3412;
+  --c-error-bg: #fff1f1;
+  --c-error-border: #f3b4b4;
+  --c-error-text: #9b1c1c;
+  --c-danger: #b42318;
+  /* what a thing is: one colour each, used for tags and nowhere else */
+  --c-tag-clothing: #e9f1ff;  --c-tag-clothing-text: #2f6fed;
+  --c-tag-accessory: #fff6e5; --c-tag-accessory-text: #a35f00;
+  --c-tag-hair: #f3ecff;      --c-tag-hair-text: #7a3fd6;
+  --c-tag-body: #e6f7f5;      --c-tag-body-text: #0f7a6c;
+  --c-tag-motion: #fdeef5;    --c-tag-motion-text: #b4236c;
+  /* floating things */
+  --c-scrim: #1f243059;
+  --c-toast-bg: #1f2430;
+  --c-toast-text: #ffffff;
+  --shadow-float: 0 1px 2px #1f24301a, 0 8px 24px #1f24301f;
+  --shadow-pop: 0 2px 6px #1f24301f, 0 16px 40px #1f243029;
+
+  /* type */
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --f-caption: 11px;
+  --f-small: 12px;
+  --f-body: 13px;
+  --f-title: 15px;
+  --f-heading: 18px;
+  --f-screen: 22px;
+
+  /* space */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px;
+
+  /* shape */
+  --r-control: 6px;
+  --r-card: 10px;
+  --r-panel: 12px;
+  --r-pill: 999px;
+
+  /* sizes */
+  --h-control-sm: 22px;
+  --h-control: 28px;
+  --h-control-lg: 32px;
+  --h-bar: 52px;
+  --h-row: 40px;
+  --w-rail: 68px;
+  --w-left: 272px;
+  --w-right: 320px;
+  --w-drawer: 380px;
+  --w-form: 680px;
+  --w-dialog: 328px;
+  --h-timeline: 190px;
+}
+
+html.dark {
+  color-scheme: dark;
+  --c-bg: #15171c;
+  --c-panel: #191c22;
+  --c-surface: #20242b;
+  --c-hover: #2a2f38;
+  --c-pressed: #323844;
+  --c-border: #2c313a;
+  --c-border-strong: #3a414d;
+  --c-border-soft: #262b33;
+  --c-text: #e7e9ee;
+  --c-text-2: #c4c9d2;
+  --c-muted: #8d94a3;
+  --c-faint: #646b79;
+  --c-accent: #4c84f5;
+  --c-accent-hover: #6396f7;
+  --c-accent-soft: #1d2a47;
+  --c-accent-border: #34528f;
+  --c-on-accent: #ffffff;
+  --c-focus: #4c84f555;
+  --c-stage-top: #22262e;
+  --c-stage-bottom: #16181d;
+  --c-stage-line: #333a46;
+  /* the reveal glows on the dark stage (additive blending) */
+  --c-reveal-wire: #8fb4ff;
+  --c-reveal-band: #e3edff;
+  --c-ok: #4cc493;
+  --c-ok-bg: #143025;
+  --c-ok-border: #23604a;
+  --c-warn-bg: #2b2416;
+  --c-warn-border: #6a5422;
+  --c-warn-text: #f3c089;
+  --c-error-bg: #361d20;
+  --c-error-border: #763338;
+  --c-error-text: #f4b7b7;
+  --c-danger: #f08a80;
+  --c-tag-clothing: #1d2a47;  --c-tag-clothing-text: #8fb4ff;
+  --c-tag-accessory: #3a2a10; --c-tag-accessory-text: #f2bd63;
+  --c-tag-hair: #2b2142;      --c-tag-hair-text: #c3a3ff;
+  --c-tag-body: #143331;      --c-tag-body-text: #6fd6c6;
+  --c-tag-motion: #3a1a2a;    --c-tag-motion-text: #f59ac5;
+  --c-scrim: #0b0d1199;
+  --c-toast-bg: #e7e9ee;
+  --c-toast-text: #15171c;
+  --shadow-float: 0 1px 2px #0006, 0 8px 24px #0007;
+  --shadow-pop: 0 2px 6px #0007, 0 16px 40px #0009;
+}

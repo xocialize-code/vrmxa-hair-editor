@@ -1,0 +1,246 @@
+<script setup>
+// The VRMXA Hair Editor's one screen, on the studio's frame, tokens and components (plan §8): tools and the outliner on
+// the left, the viewport in the centre, properties and display on the right. Phase 2: curves and walls on Spec's head,
+// undo, save and open.
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
+import Btn from '@/components/Btn.vue';
+import Panel from '@/components/Panel.vue';
+import Segmented from '@/components/Segmented.vue';
+import Note from '@/components/Note.vue';
+import Dialog from '@/components/Dialog.vue';
+import KeyValues from '@/components/KeyValues.vue';
+import ListRow from '@/components/ListRow.vue';
+import GroupTitle from '@/components/GroupTitle.vue';
+import Slider from '@/components/Slider.vue';
+import Toggle from '@/components/Toggle.vue';
+import ColourRow from '@/components/ColourRow.vue';
+import Viewport from './viewport/Viewport.vue';
+import { createEditor } from './editor.js';
+import { getCurve, getWall, getGroup, getGuide, GROUP_COLORS } from './core/document.js';
+import { APP_NAME, CREDIT_TEXT, CREDIT_URL } from './credit.js';
+import { look, toggleLook } from '@/theme.js';
+
+const params = new URLSearchParams(location.search);
+const renderer = ['webgpu', 'webgl'].includes(params.get('renderer')) ? params.get('renderer') : 'auto';
+
+const ed = createEditor();
+const tool = ref('select');
+const showWalls = ref(true);
+const mode = ref('walls'); // 'walls' while editing, 'mesh' for the converted hair
+const converted = ref(null);
+const about = ref(false);
+const view = ref(null);
+const fileInput = ref(null);
+const info = reactive({ backend: null, lines: null, title: null, version: null, failed: '' });
+const accent = ref('#2f6fed');
+
+const tools = [
+  { value: 'select', label: '', icon: 'hand', title: 'Select and drag anchors, curves and walls (V)' },
+  { value: 'draw', label: '', icon: 'pencil', title: 'Draw curves on the head (D)' },
+  { value: 'move', label: '', icon: 'move-3d', title: 'Move the selected anchors with the gizmo (G)' },
+  { value: 'guide', label: '', icon: 'ruler', title: 'Drag a line across curves: a loop goes along it (U)' },
+  { value: 'scissors', label: '', icon: 'scissors', title: 'Draw a line on a wall to cut it in two along it (X)' },
+];
+const toolNames = { select: 'Select', draw: 'Draw', move: 'Move', guide: 'Guide', scissors: 'Scissors' };
+const hints = {
+  select: 'Click to select · Shift adds · Drag an anchor to move it over the head · J welds anchors · C shows the mesh',
+  draw: 'Click on the head to place anchors · Start or end on an anchor to share it · Enter or double-click finishes · Drag to draw freehand',
+  move: 'Drag the gizmo to move the selected anchors',
+  guide: 'Drag a line across two or more curves: a loop will go exactly along it',
+  scissors: 'Draw along a wall, from its root towards its tip: it is cut in two along your line',
+};
+const modes = [{ value: 'walls', label: 'Walls', icon: 'layers', title: 'Curves, anchors and walls, for editing' }, { value: 'mesh', label: 'Mesh', icon: 'grid-2x2', title: 'The converted hair (C)' }];
+const tips = [{ value: 'point', label: 'Point', title: 'Every column meets in one vertex at the tip' }, { value: 'gradual', label: 'Gradual', title: 'Columns merge one per loop towards the tip' }, { value: 'open', label: 'Open', title: 'The tip is left as wide as its curves end' }];
+const mm = (v) => `${(v * 1000).toFixed(1)} mm`;
+const conv = computed(() => group.value?.conv || null);
+const totals = computed(() => {
+  const c = converted.value;
+  if (!c) return null;
+  const sum = (k) => c.reduce((s, g) => s + g[k], 0);
+  return [['Locks', String(sum('locks'))], ['Quads', String(sum('quads'))], ['Triangles', String(sum('tris'))], ['Vertices', String(sum('vertices'))]];
+});
+const backends = [{ value: 'auto', label: 'Auto' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl', label: 'WebGL' }];
+const backendChoice = computed({
+  get: () => renderer,
+  set: (v) => { const q = new URLSearchParams(location.search); if (v === 'auto') q.delete('renderer'); else q.set('renderer', v); location.search = q.toString(); },
+});
+
+// the document object stays the same while it changes in place, so everything that reads it also reads the revision
+const doc = computed(() => { ed.ui.revision; return ed.document; });
+const live = () => { ed.ui.revision; return ed.document; };
+const groups = computed(() => { const d = live(); return d.groups.map((g) => ({
+  ...g,
+  curves: d.curves.filter((c) => c.group === g.id && c.id !== ed.ui.drawing),
+  walls: d.walls.filter((w) => w.group === g.id),
+})); });
+const curve = computed(() => { const d = live(); const c = ed.sel.curves.length === 1 ? getCurve(d, ed.sel.curves[0]) : null; return c && { ...c }; });
+const wall = computed(() => { const d = live(); const w = ed.sel.walls.length === 1 ? getWall(d, ed.sel.walls[0]) : null; return w && { ...w }; });
+const group = computed(() => { const d = live(); const g = ed.sel.group ? getGroup(d, ed.sel.group) : null; return g && { ...g }; });
+const guide = computed(() => { const d = live(); const g = ed.sel.guides.length === 1 ? getGuide(d, ed.sel.guides[0]) : null; return g && { ...g }; });
+const guidesAll = computed(() => live().guides || []);
+const counts = computed(() => { const d = live(); return [
+  ['Curves', String(d.curves.length)],
+  ['Walls', String(d.walls.length)],
+  ['Anchors', String(Object.keys(d.anchors).length)],
+]; });
+const display = computed(() => [
+  ['Head', info.title ? `${info.title} (VRM ${info.version})` : '—'],
+  ['Renderer', info.backend ?? '—'],
+]);
+const pct = (v) => `${Math.round(v * 100)} %`;
+
+// ---- files ----
+function save() {
+  const blob = new Blob([ed.saveText()], { type: 'application/json' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'hair.vrmxa-hair.json' });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function onFile(e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (f) ed.open(await f.text());
+}
+
+// ---- keys ----
+function onKey(e) {
+  if (e.target?.closest?.('input, textarea, select')) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) ed.redo(); else ed.undo(); return; }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (mod) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); ed.deleteSelected(); }
+  else if (e.key === 'v' || e.key === 'V') tool.value = 'select';
+  else if (e.key === 'd' || e.key === 'D') tool.value = 'draw';
+  else if (e.key === 'g' || e.key === 'G') tool.value = 'move';
+  else if (e.key === 'w' || e.key === 'W') ed.wallSelected();
+  else if (e.key === 'j' || e.key === 'J') ed.weldSelected();
+  else if (e.key === 'u' || e.key === 'U') tool.value = 'guide';
+  else if (e.key === 'x' || e.key === 'X') tool.value = 'scissors';
+  else if (e.key === 'c' || e.key === 'C') mode.value = mode.value === 'mesh' ? 'walls' : 'mesh';
+  else if (e.key === 'Escape' && tool.value !== 'draw') ed.clearSelection();
+}
+
+function onReady(r) { Object.assign(info, r); }
+function onFailed(m) { info.failed = m; }
+
+onMounted(() => {
+  window.addEventListener('keydown', onKey);
+  try { accent.value = getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim() || accent.value; } catch { /* happy-dom */ }
+  // for the preview and the tests: the editor and its viewport, from the page
+  window.__hairEditor = { info, editor: ed, tool, view: () => view.value };
+});
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+</script>
+
+<template>
+  <div class="app">
+    <header class="topbar">
+      <div class="left"><span class="mark" aria-hidden="true">VX</span><span class="title">{{ APP_NAME }}</span></div>
+      <Segmented id="mode" v-model="mode" :options="modes" label="Display" />
+      <div class="right">
+        <Btn id="undo" variant="ghost" icon-only icon="undo-2" :title="ed.ui.undoName ? `Undo ${ed.ui.undoName}` : 'Undo'" :disabled="!ed.ui.undoName" @click="ed.undo()" />
+        <Btn id="redo" variant="ghost" icon-only icon="redo-2" :title="ed.ui.redoName ? `Redo ${ed.ui.redoName}` : 'Redo'" :disabled="!ed.ui.redoName" @click="ed.redo()" />
+        <Btn id="new" variant="ghost" icon-only icon="file" title="New document" @click="ed.clearAll()" />
+        <Btn id="open" variant="ghost" icon-only icon="folder-open" title="Open…" @click="fileInput.click()" />
+        <Btn id="save" variant="ghost" icon-only icon="save" title="Save (⌘S)" @click="save" />
+        <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onFile" />
+        <Btn id="look" variant="ghost" icon-only :icon="look.dark ? 'sun' : 'moon'" :title="look.dark ? 'Light look' : 'Dark look'" @click="toggleLook" />
+        <Btn id="about" variant="ghost" icon="info" @click="about = true">About</Btn>
+      </div>
+    </header>
+    <main class="body two-right">
+      <Panel title="Hair">
+        <Segmented id="tool" v-model="tool" :options="tools" block label="Tool" />
+        <div class="hstack-between mt-2 gap-1" style="display: flex; gap: 6px">
+          <Btn id="add-wall" class="grow" icon="layers" :disabled="ed.sel.curves.length < 2" title="A wall between the selected curves (W)" @click="ed.wallSelected()">Wall</Btn>
+          <Btn v-if="ed.sel.anchors.length >= 2" id="weld" class="grow" icon="merge" title="Weld the selected anchors into one (J)" @click="ed.weldSelected()">Weld</Btn>
+          <Btn v-if="ed.sel.anchors.length === 1" id="cut" class="grow" icon="scissors" title="Cut the curve at the selected anchor" @click="ed.splitAtAnchor()">Cut</Btn>
+          <Btn v-if="ed.sel.walls.length === 1" id="split-wall" class="grow" icon="split" title="Split the wall along its middle with a new curve" @click="ed.splitSelectedWall(view?.head)">Split</Btn>
+          <Btn id="delete" class="grow" icon="trash-2" :disabled="!ed.sel.curves.length && !ed.sel.walls.length && !ed.sel.anchors.length && !ed.sel.guides.length" title="Delete the selection (⌫)" @click="ed.deleteSelected()">Delete</Btn>
+        </div>
+        <Note v-if="ed.ui.message" class="mt-2" kind="warn">{{ ed.ui.message }}</Note>
+        <div id="outliner" class="mt-2">
+          <template v-for="g in groups" :key="g.id">
+            <GroupTitle :count="g.curves.length">
+              <button :id="`group-${g.id}`" type="button" class="link" :style="{ fontWeight: ed.sel.group === g.id ? 600 : 400 }" @click="ed.selectGroup(g.id)"><span class="swatch round" :style="{ background: g.color, display: 'inline-block', width: '10px', height: '10px', marginRight: '6px' }"></span>{{ g.name }}</button>
+            </GroupTitle>
+            <ListRow v-for="c in g.curves" :id="`row-${c.id}`" :key="c.id" as="button" icon="pencil" :name="c.name" :caption="`${c.anchors.length}`" :on="ed.sel.curves.includes(c.id)" @click="ed.select('curve', c.id, { add: $event.shiftKey })" />
+            <ListRow v-for="w in g.walls" :id="`row-${w.id}`" :key="w.id" as="button" icon="layers" :name="w.name" :caption="`${getCurve(doc, w.a)?.name} · ${getCurve(doc, w.b)?.name}`" :on="ed.sel.walls.includes(w.id)" @click="ed.select('wall', w.id, { add: $event.shiftKey })" />
+          </template>
+          <template v-if="guidesAll.length">
+            <GroupTitle title="Guides" :count="guidesAll.length" icon="ruler" />
+            <ListRow v-for="u in guidesAll" :id="`row-${u.id}`" :key="u.id" as="button" icon="ruler" :name="u.name" :caption="`${u.hits.length} curves`" :on="ed.sel.guides.includes(u.id)" @click="ed.select('guide', u.id, { add: $event.shiftKey })" />
+          </template>
+          <div style="display: flex; gap: 6px" class="mt-2">
+            <Btn id="new-group" class="grow" variant="ghost" icon="plus" @click="ed.newGroup()">New group</Btn>
+            <Btn id="add-crown" class="grow" variant="ghost" icon="sparkles" title="The crown around the parting, fitted on the head" @click="ed.addCrown(view?.fitCrown())">Crown</Btn>
+          </div>
+        </div>
+      </Panel>
+      <Viewport ref="view" :editor="ed" :tool="tool" :mode="mode" :show-walls="showWalls" @converted="(c) => (converted = c)" :renderer="renderer" :accent="accent" @ready="onReady" @failed="onFailed">
+        <div class="stage-hint"><b>{{ toolNames[tool] }}</b> · {{ hints[tool] }}</div>
+      </Viewport>
+      <Panel side="right" title="Properties">
+        <template v-if="curve">
+          <div class="caption">{{ curve.name }} · {{ curve.anchors.length }} anchors</div>
+          <Slider id="curve-round" class="mt-2" name="Roundness" :value="curve.round" :display="pct(curve.round)" :reset-to="0.6" @update:value="(v) => ed.setProps('curve', curve.id, { round: v })" @release="ed.commitProps('Roundness')" />
+          <Slider id="curve-fair" name="Smoothing" :value="curve.fair" :display="pct(curve.fair)" :reset-to="0.5" @update:value="(v) => ed.setProps('curve', curve.id, { fair: v })" @release="ed.commitProps('Smoothing')" />
+          <div class="caption mt-2">Group</div>
+          <select id="curve-group" class="field" :value="curve.group" @change="ed.moveToGroup($event.target.value)">
+            <option v-for="g in doc.groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+        </template>
+        <template v-else-if="wall">
+          <div class="caption">{{ wall.name }} · {{ getCurve(doc, wall.a)?.name }} to {{ getCurve(doc, wall.b)?.name }}</div>
+          <Slider id="wall-bulge" class="mt-2" name="Bulge" :value="wall.bulge" :min="-1" :max="1" centred :reset-to="0.15" @update:value="(v) => ed.setProps('wall', wall.id, { bulge: v })" @release="ed.commitProps('Bulge')" />
+          <Slider id="wall-segs" name="Segments" :value="wall.segs" :min="1" :max="8" :step="1" :display="String(wall.segs)" :reset-to="1" @update:value="(v) => ed.setProps('wall', wall.id, { segs: Math.round(v) })" @release="ed.commitProps('Segments')" />
+          <div class="setting mt-2" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Bulge inward</span><Toggle id="wall-flip" :model-value="wall.flip" label="Bulge inward" @update:model-value="(v) => ed.setProps('wall', wall.id, { flip: v }, 'Flip')" /></div>
+        </template>
+        <template v-else-if="group">
+          <ColourRow id="group-colour" name="Colour" :value="group.color" @update:value="(v) => ed.setProps('group', group.id, { color: v })" @reset="ed.setProps('group', group.id, { color: GROUP_COLORS[0] }, 'Colour')" />
+          <Btn id="group-colour-done" class="mt-2" variant="ghost" @click="ed.commitProps('Colour')">Keep colour</Btn>
+          <div class="caption" style="margin-top: 16px">Conversion</div>
+          <Slider id="conv-step" class="mt-2" name="Loop step" :value="conv.step" :min="0.002" :max="0.03" :step="0.0005" :display="mm(conv.step)" :reset-to="0.0094" @update:value="(v) => ed.setConv(group.id, { step: v })" @release="ed.commitProps('Loop step')" />
+          <Slider id="conv-dev" name="Closer on bends" :value="conv.dev" :display="pct(conv.dev)" :reset-to="0.3" @update:value="(v) => ed.setConv(group.id, { dev: v })" @release="ed.commitProps('Closer on bends')" />
+          <Slider id="conv-orient" name="Loops across the lock" :value="conv.loopOrient" :display="pct(conv.loopOrient)" :reset-to="0.8" @update:value="(v) => ed.setConv(group.id, { loopOrient: v })" @release="ed.commitProps('Loop orientation')" />
+          <div class="setting mt-2" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Mirror across the head</span><Toggle id="group-sym" :model-value="group.sym" label="Mirror across the head" @update:model-value="(v) => ed.setProps('group', group.id, { sym: v }, v ? 'Mirror on' : 'Mirror off')" /></div>
+          <Btn v-if="group.sym" id="bake-mirror" class="mt-2" variant="ghost" icon="copy" block title="Make the mirrored half real, editable curves in a group of its own" @click="ed.bakeMirror(group.id)">Make the mirror real</Btn>
+          <div class="caption mt-2">Tips</div>
+          <Segmented id="conv-tip" :model-value="conv.tip" :options="tips" block label="Tips" @update:model-value="(v) => ed.setConv(group.id, { tip: v }, 'Tips')" />
+        </template>
+        <template v-else-if="guide">
+          <div class="caption">{{ guide.name }} · across {{ guide.hits.length }} curves</div>
+          <Slider id="guide-density" class="mt-2" name="Loop density" :value="guide.density" :min="0.25" :max="4" :step="0.05" :display="`${guide.density.toFixed(2)}×`" :reset-to="1" @update:value="(v) => ed.setProps('guide', guide.id, { density: v })" @release="ed.commitProps('Loop density')" />
+          <Slider id="guide-radius" name="Radius" :value="guide.radius" :min="0" :max="20" :step="0.5" :display="`${guide.radius} loops`" :reset-to="4" @update:value="(v) => ed.setProps('guide', guide.id, { radius: v })" @release="ed.commitProps('Guide radius')" />
+          <Slider id="guide-blend" name="Fade" :value="guide.blend" :display="pct(guide.blend)" :reset-to="1" @update:value="(v) => ed.setProps('guide', guide.id, { blend: v })" @release="ed.commitProps('Guide fade')" />
+        </template>
+        <template v-else-if="ed.sel.anchors.length">
+          <div class="caption">{{ ed.sel.anchors.length }} anchor{{ ed.sel.anchors.length === 1 ? '' : 's' }} selected. Drag to move{{ ed.sel.anchors.length >= 2 ? ', or weld them into one (J)' : '' }}.</div>
+        </template>
+        <template v-else>
+          <div class="caption">Nothing selected. Draw curves on the head, select two and add a wall. Select a group for its colour and how it converts.</div>
+          <KeyValues class="mt-2" :items="counts" />
+        </template>
+        <template v-if="totals">
+          <div class="caption" style="margin-top: 20px">Converted</div>
+          <KeyValues id="converted" class="mt-2" :items="totals" />
+        </template>
+        <div class="caption mt-2" style="margin-top: 20px">Display</div>
+        <div class="setting" style="display: flex; align-items: center; justify-content: space-between"><span class="small">Walls</span><Toggle id="show-walls" v-model="showWalls" label="Show walls" /></div>
+        <KeyValues class="mt-2" :items="display" />
+        <Segmented id="backend" class="mt-2" v-model="backendChoice" :options="backends" block label="Renderer" />
+        <template #foot>
+          <a id="credit" class="caption" :href="CREDIT_URL" target="_blank" rel="noopener">{{ CREDIT_TEXT }}</a>
+        </template>
+      </Panel>
+    </main>
+    <Dialog v-if="about" :title="APP_NAME" icon="info">
+      <template #body>
+        <p id="about-credit"><a :href="CREDIT_URL" target="_blank" rel="noopener">{{ CREDIT_TEXT }}</a>.</p>
+        <p class="caption mt-2">Used and adapted with the author's written permission (2026-11-27), for VRMXA Avatar Studio. Built on the VRMXG engine. Head: Spec, the VRMXA base model.</p>
+      </template>
+      <template #actions><Btn id="about-close" @click="about = false">Close</Btn></template>
+    </Dialog>
+  </div>
+</template>
