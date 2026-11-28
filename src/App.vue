@@ -18,6 +18,8 @@ import Viewport from './viewport/Viewport.vue';
 import TryOn from './viewport/TryOn.vue';
 import ProfileEditor from './ProfileEditor.vue';
 import { PROFILES } from './core/tube.js';
+import { generateSample } from './samples/generate.js';
+import { convertDocument } from './core/convert.js';
 import { hairGlb, hairItem, documentFromItem, LICENCES } from './core/export.js';
 import { serializeDocument } from './core/document.js';
 import { mergeWorn } from '@vrmxa-core/closet/avatar.js';
@@ -160,6 +162,14 @@ const display = computed(() => [
 const pct = (v) => `${Math.round(v * 100)} %`;
 
 // ---- files ----
+// a new document: empty, blocked out (the crown fitted on this head), or the sample hair
+async function newFrom(kind) {
+  if (kind === 'blockout') ed.blockOut(view.value?.fitCrown());
+  else if (kind === 'sample') ed.openAsNew((await import('../samples/sample-hair.json?raw')).default, 'Open the sample hair');
+  else ed.clearAll();
+  newMenu.value = false;
+}
+const newMenu = ref(false);
 function save() {
   const blob = new Blob([ed.saveText()], { type: 'application/json' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'hair.vrmxa-hair.json' });
@@ -196,6 +206,30 @@ function onKey(e) {
   else if (e.key === 'Escape' && tool.value !== 'draw') ed.clearSelection();
 }
 
+// ---- probe commands (plan §10): the page driven by tests and the preview, through window.__hairEditor.commands ----
+const commands = {
+  /** The sample hair made afresh on this head (samples/generate.js): its document's text. */
+  generateSample: () => generateSample(view.value),
+  /** A new document: 'empty', 'blockout' or 'sample'. */
+  newDocument: (kind = 'empty') => newFrom(kind),
+  /** The converted hair now: per group quads, triangles, vertices, and edges with one face (open) or more than two (over). */
+  convert: () => convertDocument(ed.document, { head: view.value?.head }).map((g) => {
+    const e = new Map();
+    for (const f of g.faces) f.forEach((a, k) => { const b = f[(k + 1) % f.length]; const key = a < b ? `${a}_${b}` : `${b}_${a}`; e.set(key, (e.get(key) || 0) + 1); });
+    return { group: g.group, quads: g.quads, tris: g.tris, vertices: g.pos.length, open: [...e.values()].filter((n) => n === 1).length, over: [...e.values()].filter((n) => n > 2).length };
+  }),
+  /** The hair item made now: its size, and the rig's counts. */
+  exportItem: async (meta = { authors: ['probe'], licenseUrl: LICENCES[0].url }) => { const r = await hairItem(ed.document, { body: await specBytes(), meta }); return { bytes: r.bytes.length, ...r.hair.stats, springs: r.hair.rig.springs.length }; },
+  /** A still of the stage (PNG bytes as a data URL), in Walls or Mesh display. */
+  still: async ({ size = 512, framing = 'hair', view: side = 'front' } = {}) => {
+    const png = await view.value?.stage?.picture({ size, framing, view: side });
+    if (!png) return null;
+    let s = '';
+    for (let i = 0; i < png.length; i += 0x8000) s += String.fromCharCode(...png.subarray(i, i + 0x8000));
+    return `data:image/png;base64,${btoa(s)}`;
+  },
+};
+
 function onReady(r) { Object.assign(info, r); }
 function onFailed(m) { info.failed = m; }
 
@@ -207,6 +241,7 @@ onMounted(() => {
     info, editor: ed, tool, view: () => view.value,
     tryOn: openTryOn, tryOnInfo: () => ({ ...tryOnInfo.value }), tryOnStage: () => tryOnView.value?.stage,
     item: async (meta = { authors: ['preview'], licenseUrl: LICENCES[0].url }) => hairItem(ed.document, { body: await specBytes(), meta }),
+    commands,
   };
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
@@ -220,7 +255,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       <div class="right">
         <Btn id="undo" variant="ghost" icon-only icon="undo-2" :title="ed.ui.undoName ? `Undo ${ed.ui.undoName}` : 'Undo'" :disabled="!ed.ui.undoName" @click="ed.undo()" />
         <Btn id="redo" variant="ghost" icon-only icon="redo-2" :title="ed.ui.redoName ? `Redo ${ed.ui.redoName}` : 'Redo'" :disabled="!ed.ui.redoName" @click="ed.redo()" />
-        <Btn id="new" variant="ghost" icon-only icon="file" title="New document" @click="ed.clearAll()" />
+        <Btn id="new" variant="ghost" icon-only icon="file" title="New document…" @click="newMenu = true" />
         <Btn id="open" variant="ghost" icon-only icon="folder-open" title="Open…" @click="fileInput.click()" />
         <Btn id="save" variant="ghost" icon-only icon="save" title="Save (⌘S)" @click="save" />
         <input ref="fileInput" type="file" accept=".json,application/json,.vrmxw" hidden @change="onFile" />
@@ -250,7 +285,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <GroupTitle :count="g.curves.length">
               <button :id="`group-${g.id}`" type="button" class="link" :style="{ fontWeight: ed.sel.group === g.id ? 600 : 400 }" @click="ed.selectGroup(g.id)"><span class="swatch round" :style="{ background: g.color, display: 'inline-block', width: '10px', height: '10px', marginRight: '6px' }"></span>{{ g.name }}</button>
             </GroupTitle>
-            <ListRow v-for="c in g.curves" :id="`row-${c.id}`" :key="c.id" as="button" icon="pencil" :name="c.name" :caption="`${c.anchors.length}`" :on="ed.sel.curves.includes(c.id)" @click="ed.select('curve', c.id, { add: $event.shiftKey })" />
+            <ListRow v-for="c in g.curves" :id="`row-${c.id}`" :key="c.id" as="button" :icon="tubeOfCurve(doc, c.id) ? 'shapes' : ribbonOfCurve(doc, c.id) ? 'layers' : 'pencil'" :name="c.name" :caption="tubeOfCurve(doc, c.id) ? `profile${tubeOfCurve(doc, c.id).curl ? ', curls' : ''}` : ribbonOfCurve(doc, c.id) ? 'flat lock' : `${c.anchors.length}`" :on="ed.sel.curves.includes(c.id)" @click="ed.select('curve', c.id, { add: $event.shiftKey })" />
             <ListRow v-for="w in g.walls" :id="`row-${w.id}`" :key="w.id" as="button" icon="layers" :name="w.name" :caption="`${getCurve(doc, w.a)?.name} · ${getCurve(doc, w.b)?.name}`" :on="ed.sel.walls.includes(w.id)" @click="ed.select('wall', w.id, { add: $event.shiftKey })" />
           </template>
           <template v-if="guidesAll.length">
@@ -396,6 +431,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <p class="caption mt-2">Adapted from Stylized HairMesh Creator V1 with the author's written permission, and released under the Apache License 2.0 with her agreement. Rigging by hair-locks. Built on the VRMXG engine. Head: Spec, the VRMXA base model (VRM Public License 1.0).</p>
       </template>
       <template #actions><Btn id="about-close" @click="about = false">Close</Btn></template>
+    </Dialog>
+    <Dialog v-if="newMenu" title="New document" icon="file">
+      <template #body>
+        <p class="caption">The document open now is replaced; Undo brings it back.</p>
+        <div class="vstack mt-2" style="display: flex; flex-direction: column; gap: 6px">
+          <Btn id="new-blockout" icon="layers" @click="newFrom('blockout')">Block out: Fringe, Sides and Back groups and the crown</Btn>
+          <Btn id="new-sample" variant="ghost" icon="sparkles" @click="newFrom('sample')">The sample hair</Btn>
+          <Btn id="new-empty" variant="ghost" icon="file" @click="newFrom('empty')">Empty</Btn>
+        </div>
+      </template>
+      <template #actions><Btn id="new-cancel" variant="ghost" @click="newMenu = false">Cancel</Btn></template>
     </Dialog>
     <Dialog v-if="exporting" title="Export the hair item" icon="download">
       <template #body>

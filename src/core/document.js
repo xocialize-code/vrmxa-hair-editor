@@ -310,6 +310,23 @@ export function addWall(doc, a, b, settings = {}) {
   return w;
 }
 
+// Block out (plan §11.1): start from a few big sections, then the main clumps in them
+export const BLOCK_OUT = Object.freeze([
+  { name: 'Fringe', color: '#7a5b2e' },
+  { name: 'Sides', color: '#6b4a3a', sym: true },
+  { name: 'Back', color: '#4d3a30' },
+]);
+
+/** A starting document: the Fringe, Sides (mirrored) and Back groups, and the crown fitted on the head (`placed`). */
+export function blockOutDocument(placed, { step } = {}) {
+  const doc = newDocument();
+  doc.groups[0].name = BLOCK_OUT[0].name;
+  doc.groups[0].color = BLOCK_OUT[0].color;
+  for (const b of BLOCK_OUT.slice(1)) { const g = addGroup(doc, { name: b.name, color: b.color }); if (b.sym) g.sym = true; }
+  if (placed) { const r = addCrown(doc, placed, { step }); r.group.color = '#5e4434'; }
+  return doc;
+}
+
 /**
  * A profile lock on one curve (V1's profile modifier): a preset profile at all three places, a radius from the walls
  * already drawn (autoRadius), V1's tip. A curve has at most one; one with walls has none. → the tube or null

@@ -101,6 +101,34 @@ export function renderText(packages, heading = 'VRMXA Hair Editor: third-party n
   return out.join('\n').trimEnd() + '\n';
 }
 
+// Content a build carries from public/ (git-ignored, copied there by npm run spec): Spec, the head (VRM Public License
+// 1.0, not this repository's Apache-2.0), and vrmxa-core's starter clips for Try on (Apache-2.0, with their NOTICE).
+// Listed only when the build has them.
+export function contentNotices(root = path.resolve(HERE, '..')) {
+  const out = [];
+  if (fs.existsSync(path.join(root, 'public/models/spec.vrm'))) {
+    out.push({
+      name: 'Spec, the VRMXA base model (models/spec.vrm)', license: 'VRM Public License 1.0', source: 'https://vrm.dev/licenses/1.0/',
+      text: [
+        'Spec is by Xocialize LLC ("copyright xocialize 2026"), licensed under the VRM Public License 1.0:',
+        'https://vrm.dev/licenses/1.0/ . Its permissions, as stated in the model\'s own meta: avatar use by everyone;',
+        'commercial use by corporations; modification and redistribution allowed; credit not required; excessively',
+        'violent, sexual and political or religious use allowed; antisocial or hateful use not allowed.',
+      ].join('\n'),
+    });
+  }
+  const clips = path.join(root, 'public/models/clips'), kimodo = path.join(root, 'node_modules/@xocialize/vrmxa-core/assets/motions/kimodo');
+  if (fs.existsSync(clips) && fs.readdirSync(clips).some((f) => f.endsWith('.vrma'))) {
+    const read = (f) => (fs.existsSync(path.join(kimodo, f)) ? fs.readFileSync(path.join(kimodo, f), 'utf8').trimEnd() : '');
+    out.push({
+      name: `Starter motion clips (models/clips: ${fs.readdirSync(clips).filter((f) => f.endsWith('.vrma')).join(', ')}), from vrmxa-core`,
+      license: 'Apache-2.0', source: 'https://github.com/xocialize-code/vrmxa-core',
+      text: [read('NOTICE.md'), read('LICENSE-Apache-2.0.txt')].filter(Boolean).join('\n\n'),
+    });
+  }
+  return out;
+}
+
 /** The Vite plugin: writes THIRD-PARTY-NOTICES.txt and third-party-notices.json into the build. */
 export function thirdPartyNotices() {
   return {
@@ -113,8 +141,10 @@ export function thirdPartyNotices() {
       const ids = new Set(this.getModuleIds());
       for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk') for (const id of chunk.moduleIds || []) ids.add(id);
       const packages = collectNotices(ids);
-      this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.txt', source: renderText(packages) });
-      this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify({ format: 'vrmxa-third-party-notices', version: 1, packages }, null, 2) + '\n' });
+      const content = contentNotices();
+      const text = renderText(packages) + content.map((c) => `\n${RULE}\n${c.name}\nLicence: ${c.license}${c.source ? `\nSource: ${c.source}` : ''}\n\n${c.text}\n`).join('');
+      this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.txt', source: text });
+      this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify({ format: 'vrmxa-third-party-notices', version: 1, packages, content }, null, 2) + '\n' });
     },
   };
 }

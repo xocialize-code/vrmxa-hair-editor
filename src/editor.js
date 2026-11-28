@@ -2,7 +2,7 @@
 // Plain functions over a reactive object, so the panels and the viewport read the same thing and the tests can drive it
 // without a GPU.
 import { reactive, shallowRef, triggerRef } from 'vue';
-import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve, addCurl, addWave, addRibbon, getRibbon, ribbonOfCurve, followEnds, convertRibbon, addAnchor } from './core/document.js';
+import { newDocument, addCurve, addCurveFrom, appendAnchor, appendExisting, addWall, removeItems, moveAnchor, addGroup, getCurve, getWall, getGroup, getGuide, getCrown, parseDocument, serializeDocument, fillDefaults, weldAnchors, addGuide, splitCurve, splitWall, bakeMirror, addCrown, addTube, addTwist, getTube, tubeOfCurve, addCurl, addWave, blockOutDocument, addRibbon, getRibbon, ribbonOfCurve, followEnds, convertRibbon, addAnchor } from './core/document.js';
 import { zipAt, zipParts } from './core/zip.js';
 import { sampleCurves } from './core/wall.js';
 import { insertProfilePoint, removeProfilePoint, paintMask, profilesOf } from './core/tube.js';
@@ -452,6 +452,25 @@ export function createEditor({ storage = globalThis.localStorage, autosave = tru
       return r;
     },
     /** Start a new, empty document (an undo step, so it can be taken back). */
+    /** A new document blocked out: Fringe, Sides and Back groups and the crown (`placed`, fitted by the viewport). */
+    blockOut(placed) {
+      doc.value = fillDefaults(blockOutDocument(placed));
+      ui.drawing = null;
+      clearSelection();
+      sel.group = doc.value.groups[0].id;
+      commit('Block out');
+      if (!placed) ui.message = 'The crown couldn’t be fitted: add it with Crown';
+    },
+    /** A new document from a stored one (a sample): the undo list keeps the step. */
+    openAsNew(text, name = 'Open sample') {
+      const r = parseDocument(text);
+      if (!r.ok) { ui.message = `Not a hair document: ${r.errors[0]?.path || ''} ${r.errors[0]?.message || ''}`.trim(); return false; }
+      doc.value = r.document;
+      ui.drawing = null;
+      clearSelection();
+      commit(name);
+      return true;
+    },
     clearAll() {
       doc.value = fillDefaults(newDocument());
       ui.drawing = null;
