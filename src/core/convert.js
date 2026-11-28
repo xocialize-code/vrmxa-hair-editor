@@ -4,7 +4,7 @@
 // (wall.js); they share the curves' vertices, so welding them (V1's mergeWeld, at 4 % of the loop step) makes one
 // surface. Tips: "point" brings every curve's last loop to the lock's tip centre, so all columns meet in one vertex
 // (V1's Point; its "Gradual" is a later phase); "open" leaves the tip as it is. Every lock is welded within itself;
-// neighbouring locks are not stitched to each other, as in V1.
+// within a group, locks are then stitched where they meet (shared trunks, crowns): see the stitching step and join.js.
 // The method is Stylized HairMesh Creator V1 1.0.3's, by catarackta, used with the author's permission
 // (see NOTICE): buildGroupMesh and lockGrid (hair-modeler.html 13770–).
 import { locksOf, getGroup } from './document.js';
@@ -14,6 +14,7 @@ import { polylineLength, resample } from './curve.js';
 import { crownMesh } from './crown.js';
 import { tubeMesh } from './tube.js';
 import { ribbonMesh } from './ribbon.js';
+import { facingWalls } from './join.js';
 import { dist, lerp, scale, add, clamp } from './vec.js';
 
 /** A group's conversion settings, with V1's defaults for what it doesn't set. */
@@ -134,8 +135,11 @@ export function lockTables(doc, { samples = sampleCurves(doc) } = {}) {
   return out;
 }
 
-/** The surfaces of one lock, unwelded: [{ wall, pos, faces, rows, cols, normals }]. */
-export function lockWalls(lock, head = SPEC_HEAD) {
+/**
+ * The surfaces of one lock, unwelded: [{ wall, pos, faces, rows, cols, normals }].
+ * `join`: { facing: facingWalls(doc), samples } leaves a facing wall's rows on the shared trunk out (join.js).
+ */
+export function lockWalls(lock, head = SPEC_HEAD, join = null) {
   const { table, conv, curves } = lock;
   const R = table.count;
   const rows = new Map();
@@ -145,9 +149,29 @@ export function lockWalls(lock, head = SPEC_HEAD) {
     rows.set(id, pts);
   }
   const cent = curves.length > 2 ? table.cent : null;
-  const parts = lock.walls.map((w) => ({ wall: w.id, group: w.group, ...wallMesh(rows.get(w.a), rows.get(w.b), cent, w, head) }));
+  const parts = lock.walls.map((w) => ({ wall: w.id, group: w.group, ...wallMesh(rows.get(w.a), rows.get(w.b), cent, w, head, join ? trunkRowsOf(w, rows, join) : null) }));
   if (conv.tip === 'gradual') taperLock(lock, parts);
   return parts;
+}
+
+// A facing wall's rows on its shared trunk: both edges' row points within the run of anchors they share with the other
+// lock (by share of each curve's length; a little slack at the ends, where the loops are held to the same places).
+function trunkRowsOf(w, rows, { facing, samples }) {
+  const runs = facing.get(w.id);
+  if (!runs) return null;
+  const within = (curveId, pts) => {
+    const run = runs.find((r) => r.curve === curveId), P = samples.get(curveId);
+    if (!run || !P || P.length < 2) return pts.map(() => false);
+    const L = [0];
+    for (let i = 1; i < P.length; i++) L.push(L[i - 1] + dist(P[i], P[i - 1]));
+    const at = (i) => L[Math.min(i * SAMPLES_PER_SPAN, P.length - 1)] / (L[L.length - 1] || 1);
+    const s0 = at(run.i0) - 1e-3, s1 = at(run.i1) + 1e-3;
+    return pts.map((p) => { const s = shareAt(P, p); return s >= s0 && s <= s1; });
+  };
+  const a = within(w.a, rows.get(w.a)), b = within(w.b, rows.get(w.b));
+  const out = new Set();
+  a.forEach((v, k) => { if (v && b[k]) out.add(k); });
+  return out.size ? out : null;
 }
 
 // The columns of a lock in order across it, when its walls make one chain or one ring of curves: [[part, j], …] per
@@ -238,14 +262,37 @@ export function weld(pos, faces, eps, attrs = null, merge = (list) => list[0]) {
     for (let i = 0; i < pos.length; i++) lists[map[i]].push(attrs[i]);
     outAttrs = lists.map((l) => (l.length === 1 ? l[0] : merge(l)));
   }
-  const clean = [];
-  for (const f of faces) {
+  const clean = [], kept = [];
+  for (let fi = 0; fi < faces.length; fi++) {
+    const f = faces[fi];
     const g = [];
     for (const v of f.map((i) => map[i])) if (g[g.length - 1] !== v) g.push(v);
     if (g.length > 1 && g[0] === g[g.length - 1]) g.pop();
-    if (new Set(g).size === g.length && g.length >= 3) clean.push(g);
+    if (new Set(g).size === g.length && g.length >= 3) { clean.push(g); kept.push(fi); }
   }
-  return { pos: out, faces: clean, map, attrs: outAttrs };
+  return { pos: out, faces: clean, map, attrs: outAttrs, kept };
+}
+
+/**
+ * Faces over the same vertices: the same winding kept once; opposite windings both dropped when both come from volume
+ * locks (`enclosed(i)`: they lie inside the joined volume), else one kept (two flat locks lying on the same trunk keep
+ * their surface there, whichever way each faces).
+ */
+export function dedupeFaces(faces, enclosed = () => false) {
+  const key = (f) => [...f].sort((a, b) => a - b).join(',');
+  const turn = (f) => { const k = f.indexOf(Math.min(...f)); return [...f.slice(k), ...f.slice(0, k)]; };
+  const seen = new Map();
+  faces.forEach((f, i) => { const k = key(f); if (!seen.has(k)) seen.set(k, []); seen.get(k).push(i); });
+  const drop = new Set();
+  for (const ids of seen.values()) {
+    if (ids.length < 2) continue;
+    const ref = turn(faces[ids[0]]).join(',');
+    const same = ids.filter((i) => turn(faces[i]).join(',') === ref), other = ids.filter((i) => !same.includes(i));
+    if (other.length && [...same, ...other].every(enclosed)) { const n = Math.min(same.length, other.length); same.slice(0, n).forEach((i) => drop.add(i)); other.slice(0, n).forEach((i) => drop.add(i)); }
+    if (other.length && !drop.has(other[0])) ids.slice(1).forEach((i) => drop.add(i)); // open surfaces: one face stays
+    else [same, other].forEach((list) => list.filter((i) => !drop.has(i)).slice(1).forEach((i) => drop.add(i)));
+  }
+  return faces.filter((_, i) => !drop.has(i));
 }
 
 /**
@@ -259,18 +306,20 @@ export function weld(pos, faces, eps, attrs = null, merge = (list) => list[0]) {
 export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(doc), attr = null } = {}) {
   const byGroup = new Map();
   const groupOf = (id, step) => {
-    if (!byGroup.has(id)) byGroup.set(id, { group: id, pos: [], faces: [], locks: 0, step, ...(attr ? { attrs: [] } : {}) });
+    if (!byGroup.has(id)) byGroup.set(id, { group: id, pos: [], faces: [], vol: [], locks: 0, step, ...(attr ? { attrs: [] } : {}) });
     return byGroup.get(id);
   };
   const tables = lockTables(doc, { samples });
+  const join = { facing: facingWalls(doc), samples };
   tables.forEach((lock, li) => {
-    const parts = lockWalls(lock, head);
+    const parts = lockWalls(lock, head, join);
     const pos = [], faces = [];
     for (const p of parts) { const o = pos.length; pos.push(...p.pos); faces.push(...p.faces.map((f) => f.map((i) => i + o))); }
     const welded = weld(pos, faces, lock.conv.step * 0.04, attr ? attr.lock(lock, li, parts) : null, attr?.merge);
     const g = groupOf(lock.group, lock.conv.step), o = g.pos.length;
     g.pos.push(...welded.pos);
     g.faces.push(...welded.faces.map((f) => f.map((i) => i + o)));
+    g.vol.push(...welded.faces.map(() => lock.walls.length > 1)); // a volume lock: its faces enclose
     if (attr) g.attrs.push(...welded.attrs);
     g.locks++;
   });
@@ -301,7 +350,7 @@ export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(
     if (attr) g.attrs.push(...w.attrs);
     g.ribbons = (g.ribbons || 0) + 1;
   });
-  // crowns: their own topology, added to their group's mesh (not welded to the locks, which meet them loop to loop)
+  // crowns: their own topology, added to their group's mesh (the locks meet them loop to loop; the stitching step welds them)
   for (const k of doc.crowns || []) {
     const conv = convOf(getGroup(doc, k.group));
     const m = crownMesh(doc, k, samples, { step: conv.step, perSpan: SAMPLES_PER_SPAN });
@@ -311,6 +360,16 @@ export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(
     if (attr) g.attrs.push(...attr.crown(k, m));
     g.faces.push(...m.faces.map((f) => f.map((i) => i + o)));
     g.crowns = (g.crowns || 0) + 1;
+  }
+  // stitching (V1's mergeTrunks, its first steps): within a group, vertices of different locks that coincide (welded
+  // trunks share their loops one to one, locks meet crowns loop to loop) become one, and faces left doubled go: two
+  // facing opposite ways are both inside the joined volume, two facing the same way are one
+  for (const g of byGroup.values()) {
+    while (g.vol.length < g.faces.length) g.vol.push(false); // profile and flat locks, crowns: open surfaces
+    const w = weld(g.pos, g.faces, g.step * 0.04, attr ? g.attrs : null, attr?.merge);
+    const vol = w.kept.map((i) => g.vol[i]);
+    g.pos = w.pos; g.faces = dedupeFaces(w.faces, (i) => vol[i]);
+    if (attr) g.attrs = w.attrs;
   }
   // a mirrored group: its mesh again, reflected across x = 0 (faces turned so they still face out), welded on the plane
   for (const g of byGroup.values()) {
@@ -322,7 +381,7 @@ export function convertDocument(doc, { head = SPEC_HEAD, samples = sampleCurves(
     g.pos = w.pos; g.faces = w.faces; g.locks *= 2; g.mirrored = true;
     if (attr) g.attrs = w.attrs;
   }
-  return [...byGroup.values()].map((g) => ({ ...g, quads: g.faces.filter((f) => f.length === 4).length, tris: g.faces.filter((f) => f.length === 3).length }));
+  return [...byGroup.values()].map(({ vol, ...g }) => ({ ...g, quads: g.faces.filter((f) => f.length === 4).length, tris: g.faces.filter((f) => f.length === 3).length }));
 }
 
 /**

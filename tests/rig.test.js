@@ -102,7 +102,7 @@ describe('the rig', () => {
     expect([0, ...hostMoving]).toContain(first.parent);
     cracks.pairs = 0;
     expect(cracks(hair)).toBe(0);
-    expect(cracks.pairs).toBeGreaterThan(10); // the trunk: the branch's vertices lie on the host's
+    expect(cracks.pairs).toBe(0); // the trunk: the branch's vertices on the host's are stitched into one at conversion
   });
 
   it('mirrors a fork: the mirrored branch hangs from the mirrored host, and nothing cracks', () => {

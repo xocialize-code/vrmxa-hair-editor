@@ -35,7 +35,7 @@ export function sampleCurves(doc, per = SAMPLES_PER_SPAN) {
 }
 
 /** One wall's mesh from its two curves' rows A and B (same length), the lock's row centres and the head's middle. */
-export function wallMesh(A, B, cent, settings, head = SPEC_HEAD) {
+export function wallMesh(A, B, cent, settings, head = SPEC_HEAD, closedRows = null) {
   const R = A.length, segs = Math.max(1, settings.segs | 0), M = segs + 1, bulge = settings.bulge ?? WALL_DEFAULTS.bulge;
   const nr = [], wd = [];
   let prev = null;
@@ -62,17 +62,31 @@ export function wallMesh(A, B, cent, settings, head = SPEC_HEAD) {
   for (let k = kr - 1; k >= 0; k--) if (dot(nr[k], nr[k + 1]) < 0) nr[k] = scale(nr[k], -1);
   if (settings.flip) for (let k = 0; k < R; k++) nr[k] = scale(nr[k], -1);
 
+  // a facing wall of joined locks (join.js): `closedRows` are its rows on the shared trunk, left out of the mesh; its
+  // bulge fades out towards them over 30 % of its length, so below the fork the two locks' inner sides meet without
+  // crossing (V1's junction fade)
+  let fade = () => 1;
+  if (closedRows?.size && R > 1) {
+    const Lf = Math.max(1, (R - 1) * 0.3), dz = new Array(R).fill(Infinity);
+    let last = -Infinity;
+    for (let k = 0; k < R; k++) { if (closedRows.has(k)) last = k; dz[k] = k - last; }
+    last = Infinity;
+    for (let k = R - 1; k >= 0; k--) { if (closedRows.has(k)) last = k; dz[k] = Math.min(dz[k], last - k); }
+    const ease = (s) => s * s * (3 - 2 * s);
+    fade = (k) => ease(Math.min(Math.max(dz[k] / Lf, 0), 1));
+  }
   const pos = [];
   for (let k = 0; k < R; k++) {
     const w = sub(B[k], A[k]);
     for (let j = 0; j < M; j++) {
       const s = segPos(j / segs);
-      pos.push(addScaled(addScaled(A[k], w, s), nr[k], bulge * wd[k] * Math.sin(Math.PI * s)));
+      pos.push(addScaled(addScaled(A[k], w, s), nr[k], bulge * fade(k) * wd[k] * Math.sin(Math.PI * s)));
     }
   }
   const faces = [];
   let vote = 0;
   for (let k = 0; k < R - 1; k++) for (let j = 0; j < segs; j++) {
+    if (closedRows?.has(k) && closedRows.has(k + 1)) continue; // on the shared trunk: the other lock's surface there
     const q = [k * M + j, k * M + j + 1, (k + 1) * M + j + 1, (k + 1) * M + j];
     const fn = cross(sub(pos[q[2]], pos[q[0]]), sub(pos[q[3]], pos[q[1]]));
     vote += Math.sign(dot(fn, nr[k]));
